@@ -81,8 +81,8 @@ class FinalQuoteOverheadNewPayee(BaseModel):
 class FinalQuoteOverheadPlan(BaseModel):
     """Optional overhead declared at final quote — synced to Finance, not tax invoices."""
     id: Optional[int] = None
-    overhead_id: int
-    overhead_name: Optional[str] = None
+    overhead_id: Optional[int] = None
+    overhead_name: str = Field(..., min_length=1)
     # add_to_shipping_line = shipping line side; deduct_from_client = client side
     cost_impact: str = "add_to_shipping_line"
     pay_to_type: Optional[str] = "payee"

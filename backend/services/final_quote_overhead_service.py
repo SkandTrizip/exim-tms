@@ -124,8 +124,6 @@ def sync_planned_overheads(
     keep_ids: Set[int] = set()
 
     for sort_idx, line in enumerate(lines):
-        if not line.overhead_id:
-            raise HTTPException(status_code=400, detail="Each planned overhead must reference an overhead type.")
         cost_impact = line.cost_impact or "add_to_shipping_line"
         if cost_impact not in ("add_to_shipping_line", "deduct_from_client"):
             raise HTTPException(status_code=400, detail="Invalid overhead side (cost_impact).")
@@ -139,11 +137,13 @@ def sync_planned_overheads(
             plan_row = existing_by_id[line.id]
             keep_ids.add(plan_row.id)
 
+        overhead_id = line.overhead_id if line.overhead_id else None
+
         if plan_row is None:
             plan_row = FinalQuoteOverhead(
                 final_quote_id=final.id,
                 enquiry_id=final.enquiry_id,
-                overhead_id=line.overhead_id,
+                overhead_id=overhead_id,
                 overhead_name=overhead_name,
                 cost_impact=cost_impact,
                 amount=line.amount,
@@ -158,7 +158,7 @@ def sync_planned_overheads(
             db.flush()
             keep_ids.add(plan_row.id)
         else:
-            plan_row.overhead_id = line.overhead_id
+            plan_row.overhead_id = overhead_id
             plan_row.overhead_name = overhead_name
             plan_row.cost_impact = cost_impact
             plan_row.amount = line.amount
@@ -180,7 +180,7 @@ def sync_planned_overheads(
         if payment is None:
             payment = OverheadPayment(
                 enquiry_id=final.enquiry_id,
-                overhead_id=line.overhead_id,
+                overhead_id=overhead_id,
                 overhead_name=overhead_name,
                 pay_to_type=pay_to_type,
                 cost_impact=cost_impact,
@@ -196,7 +196,7 @@ def sync_planned_overheads(
             db.flush()
             plan_row.overhead_payment_id = payment.id
         elif _payment_is_editable(payment):
-            payment.overhead_id = line.overhead_id
+            payment.overhead_id = overhead_id
             payment.overhead_name = overhead_name
             payment.cost_impact = cost_impact
             payment.amount = line.amount

@@ -516,6 +516,10 @@ body.embedded-mode.uq-modal-open {
     gap: 8px;
 }
 
+.uq-oh-name {
+    font-weight: 600;
+}
+
 .uq-overhead-row select,
 .uq-overhead-row input {
     width: 100%;

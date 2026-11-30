@@ -127,7 +127,8 @@ function ensureUpdateQuoteModalShell() {
                                 </button>
                             </div>
                             <div id="uqPlannedOverheadsEmpty" class="uq-overheads-empty">No optional overheads added.</div>
-                            <div id="uqPlannedOverheadsList" class="uq-overheads-list"></div>
+                            <datalist id="uqOverheadNamesList"></datalist>
+                        <div id="uqPlannedOverheadsList" class="uq-overheads-list"></div>
                         </div>
                     </section>
                 </div>
@@ -602,16 +603,18 @@ function syncAllFinalRowsFromDom() {
     document.querySelectorAll('#uqFinalTables tbody tr').forEach(syncRowToState);
 }
 
-function uqOverheadOptionsHtml(selectedId) {
-    const verified = uqState.overheadCatalog.filter(o => (o.status || '').toLowerCase() === 'verified');
-    const list = verified.length ? verified : uqState.overheadCatalog;
-    let html = '<option value="">Select type…</option>';
-    list.forEach((o) => {
-        const sel = String(o.id) === String(selectedId) ? ' selected' : '';
-        const cat = o.category ? ` · ${o.category}` : '';
-        html += `<option value="${o.id}"${sel}>${escapeUqAttr(o.overhead_name)}${cat}</option>`;
+function renderUqOverheadNameDatalist() {
+    const dl = document.getElementById('uqOverheadNamesList');
+    if (!dl) return;
+    const seen = new Set();
+    const names = [];
+    uqState.overheadCatalog.forEach((o) => {
+        const n = (o.overhead_name || '').trim();
+        if (!n || seen.has(n.toLowerCase())) return;
+        seen.add(n.toLowerCase());
+        names.push(n);
     });
-    return html;
+    dl.innerHTML = names.map((n) => `<option value="${escapeUqAttr(n)}"></option>`).join('');
 }
 
 function escapeUqAttr(str) {
@@ -677,9 +680,11 @@ function renderUqPlannedOverheads() {
 
     if (!rows.length) {
         listEl.innerHTML = '';
+        renderUqOverheadNameDatalist();
         return;
     }
 
+    renderUqOverheadNameDatalist();
     const currencies = getUqChargeCurrencies();
     listEl.innerHTML = rows.map((row, idx) => {
         const currOpts = currencies.map(c =>
@@ -696,7 +701,7 @@ function renderUqPlannedOverheads() {
         return `
             <div class="uq-overhead-card" data-oh-idx="${idx}">
                 <div class="uq-overhead-row uq-overhead-row-main">
-                    <select class="uq-oh-overhead" aria-label="Overhead type">${uqOverheadOptionsHtml(row.overhead_id)}</select>
+                    <input type="text" class="uq-oh-name" list="uqOverheadNamesList" placeholder="Overhead name" value="${escapeUqAttr(row.overhead_name || '')}" aria-label="Overhead name" autocomplete="off">
                     <select class="uq-oh-side" aria-label="Cost side">
                         <option value="add_to_shipping_line"${lineSel}>Line side cost</option>
                         <option value="deduct_from_client"${clientSel}>Client side</option>
@@ -740,6 +745,7 @@ function addUqPlannedOverheadRow() {
     uqState.plannedOverheads.push({
         id: null,
         overhead_id: null,
+        overhead_name: '',
         cost_impact: 'add_to_shipping_line',
         pay_to_type: 'payee',
         payee_id: null,
@@ -763,13 +769,13 @@ function syncPlannedOverheadsFromDom() {
     const next = [];
     listEl.querySelectorAll('.uq-overhead-card').forEach((rowEl, idx) => {
         const prev = uqState.plannedOverheads[idx] || {};
-        const overheadId = rowEl.querySelector('.uq-oh-overhead')?.value;
+        const overheadName = (rowEl.querySelector('.uq-oh-name')?.value || '').trim();
         const amount = parseFloat(rowEl.querySelector('.uq-oh-amount')?.value);
-        if (!overheadId || !Number.isFinite(amount) || amount <= 0) return;
+        if (!overheadName || !Number.isFinite(amount) || amount <= 0) return;
         const payToType = rowEl.querySelector('.uq-oh-pay-to')?.value || 'payee';
         const entry = {
             id: prev.id || null,
-            overhead_id: parseInt(overheadId, 10),
+            overhead_name: overheadName,
             cost_impact: rowEl.querySelector('.uq-oh-side')?.value || 'add_to_shipping_line',
             pay_to_type: payToType,
             amount,
@@ -995,7 +1001,7 @@ async function persistFinalQuoteRevision(remarks) {
         planned_overheads: uqState.plannedOverheads.map((r) => {
             const item = {
                 ...(r.id ? { id: r.id } : {}),
-                overhead_id: r.overhead_id,
+                overhead_name: (r.overhead_name || '').trim(),
                 cost_impact: r.cost_impact,
                 pay_to_type: r.pay_to_type || 'payee',
                 amount: r.amount,
