@@ -287,7 +287,7 @@ function renderOverheadPaymentsTable(rows) {
             : `<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;" onclick="openBookOverheadModal(${r.id}, '${ovpEscape(r.overhead_name)}', '${ovpEscape(r.payee_name)}', ${inrAmount})"><i class="fas fa-check"></i> Book</button>`;
         return `
             <tr style="border-bottom:1px solid #f1f5f9;">
-                <td style="padding:12px;color:var(--navy-800);font-weight:600;">${ovpEscape(r.overhead_name || '—')}${r.description ? '<br><span style="color:var(--text-tertiary);font-weight:400;font-size:11px;">' + ovpEscape(r.description) + '</span>' : ''}</td>
+                <td style="padding:12px;color:var(--navy-800);font-weight:600;">${ovpEscape(r.overhead_name || '—')}${r.from_final_quote ? ' <span style="font-size:10px;font-weight:700;color:#047857;background:#d1fae5;padding:2px 6px;border-radius:4px;">Final quote</span>' : ''}${r.description ? '<br><span style="color:var(--text-tertiary);font-weight:400;font-size:11px;">' + ovpEscape(r.description) + '</span>' : ''}</td>
                 <td style="padding:12px;">${ovpEscape(r.payee_name || '—')}</td>
                 <td style="padding:12px;">${overheadImpactBadge(r.cost_impact)}</td>
                 <td style="padding:12px;">${overheadStatusBadge(r.status)}</td>

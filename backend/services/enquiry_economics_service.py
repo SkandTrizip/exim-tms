@@ -457,6 +457,19 @@ def overhead_amount_inr(
     return round(amt * roe, 2)
 
 
+def overhead_payment_from_final_quote(db: Session, payment_id: int) -> bool:
+    if not payment_id:
+        return False
+    from backend.models.final_quote_overhead import FinalQuoteOverhead
+
+    return (
+        db.query(FinalQuoteOverhead.id)
+        .filter(FinalQuoteOverhead.overhead_payment_id == payment_id)
+        .first()
+        is not None
+    )
+
+
 def serialize_overhead_payment(db: Session, row: OverheadPayment) -> dict:
     """API payload for an overhead payment including INR conversion."""
     line_roe = get_ocean_freight_exchange_rate(db, row.enquiry_id)
@@ -488,6 +501,7 @@ def serialize_overhead_payment(db: Session, row: OverheadPayment) -> dict:
         "utr_number": row.utr_number,
         "payment_date": payment_date.isoformat() if payment_date else None,
         "created_by": row.created_by,
+        "from_final_quote": overhead_payment_from_final_quote(db, row.id),
         "created_at": created_at.isoformat() if created_at else None,
         "modified_at": modified_at.isoformat() if modified_at else None,
     }

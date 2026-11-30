@@ -4,6 +4,7 @@ from backend.models.enquiry import Enquiry
 from backend.models.pricing import Pricing
 from backend.models.quote import Quote, QuoteContainer, QuoteCharge
 from backend.models.final_quote import FinalQuote, FinalQuoteContainer, FinalQuoteCharge
+from backend.models.final_quote_overhead import FinalQuoteOverhead
 from backend.models.port import PortCode
 from backend.models.tracking import Tracking
 from backend.models.billing import Billing
@@ -25,6 +26,10 @@ __all__ = [
     "Quote",
     "QuoteContainer",
     "QuoteCharge",
+    "FinalQuote",
+    "FinalQuoteContainer",
+    "FinalQuoteCharge",
+    "FinalQuoteOverhead",
     "PortCode",
     "Tracking",
     "Billing",

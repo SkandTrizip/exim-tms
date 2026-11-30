@@ -66,6 +66,42 @@ class FinalQuoteBase(BaseModel):
     final_quote_inr: float = 0.0
 
 
+class FinalQuoteOverheadNewPayee(BaseModel):
+    payee_name: str
+    payee_type: Optional[str] = "Company"
+    contact_number: Optional[str] = None
+    beneficiary_name: Optional[str] = None
+    account_number: Optional[str] = None
+    ifsc_code: Optional[str] = None
+    bank: Optional[str] = None
+    bank_branch: Optional[str] = None
+    gst_number: Optional[str] = None
+
+
+class FinalQuoteOverheadPlan(BaseModel):
+    """Optional overhead declared at final quote — synced to Finance, not tax invoices."""
+    id: Optional[int] = None
+    overhead_id: int
+    overhead_name: Optional[str] = None
+    # add_to_shipping_line = shipping line side; deduct_from_client = client side
+    cost_impact: str = "add_to_shipping_line"
+    pay_to_type: Optional[str] = "payee"
+    payee_id: Optional[int] = None
+    pay_to_name: Optional[str] = None
+    new_payee: Optional[FinalQuoteOverheadNewPayee] = None
+    amount: float = Field(..., gt=0)
+    currency: str = "INR"
+    description: Optional[str] = None
+
+
+class FinalQuoteOverhead(FinalQuoteOverheadPlan):
+    id: int
+    overhead_payment_id: Optional[int] = None
+
+    class Config:
+        from_attributes = True
+
+
 class FinalQuoteUpdate(BaseModel):
     total_origin_charges_inr: Optional[float] = None
     total_destination_charges_usd: Optional[float] = None
@@ -73,6 +109,7 @@ class FinalQuoteUpdate(BaseModel):
     remarks_reason: Optional[str] = None
     remarks_other: Optional[str] = None
     containers: Optional[List[FinalQuoteContainerCreate]] = None
+    planned_overheads: Optional[List[FinalQuoteOverheadPlan]] = None
 
 
 class FinalQuote(FinalQuoteBase):
@@ -84,6 +121,7 @@ class FinalQuote(FinalQuoteBase):
     created_at: datetime
     updated_at: datetime
     containers: List[FinalQuoteContainer] = []
+    planned_overheads: List[FinalQuoteOverhead] = []
 
     class Config:
         from_attributes = True

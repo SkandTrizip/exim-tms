@@ -9,6 +9,7 @@ from backend.models.shipment_status import ShipmentStatus
 from backend.schemas.final_quote import FinalQuoteUpdate
 from backend.constants.quote_remarks import validate_quote_remarks
 from backend.services.enquiry_economics_service import sync_enquiry_economics
+from backend.services.final_quote_overhead_service import sync_planned_overheads
 from backend.utils.logger import logger
 from backend.utils.hsn_sac import resolve_hsn_sac
 
@@ -25,7 +26,10 @@ def _load_source_quote(db: Session, quote_id: int) -> Optional[Quote]:
 def _load_final_quote(db: Session, final_quote_id: int) -> Optional[FinalQuote]:
     return (
         db.query(FinalQuote)
-        .options(joinedload(FinalQuote.containers).joinedload(FinalQuoteContainer.charges))
+        .options(
+            joinedload(FinalQuote.containers).joinedload(FinalQuoteContainer.charges),
+            joinedload(FinalQuote.planned_overheads),
+        )
         .filter(FinalQuote.id == final_quote_id)
         .first()
     )
@@ -34,7 +38,10 @@ def _load_final_quote(db: Session, final_quote_id: int) -> Optional[FinalQuote]:
 def get_final_by_source_quote_id(db: Session, source_quote_id: int) -> Optional[FinalQuote]:
     return (
         db.query(FinalQuote)
-        .options(joinedload(FinalQuote.containers).joinedload(FinalQuoteContainer.charges))
+        .options(
+            joinedload(FinalQuote.containers).joinedload(FinalQuoteContainer.charges),
+            joinedload(FinalQuote.planned_overheads),
+        )
         .filter(FinalQuote.source_quote_id == source_quote_id)
         .first()
     )
@@ -244,6 +251,7 @@ def update_final_revision(db: Session, source_quote_id: int, data: FinalQuoteUpd
     final.revision_remarks_other = remarks_other
     final.updated_at = datetime.datetime.utcnow()
 
+    sync_planned_overheads(db, final, data.planned_overheads)
     db.commit()
     refreshed = _load_final_quote(db, final.id)
     logger.info(f"Final quote revision saved for source quote ID {source_quote_id}")

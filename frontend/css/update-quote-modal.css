@@ -413,6 +413,138 @@ body.embedded-mode.uq-modal-open {
     background: var(--gray-50);
 }
 
+.uq-overheads-section {
+    margin-top: 20px;
+    padding: 16px;
+    border: 1px dashed #a7f3d0;
+    border-radius: 10px;
+    background: #f0fdf4;
+}
+
+.uq-overheads-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.uq-overheads-title {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #065f46;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.uq-overheads-hint {
+    margin: 0;
+    font-size: 12px;
+    color: #047857;
+    max-width: 42rem;
+    line-height: 1.45;
+}
+
+.uq-overheads-add {
+    flex-shrink: 0;
+    font-size: 12px;
+    padding: 8px 12px;
+}
+
+.uq-overheads-empty {
+    font-size: 12px;
+    color: #6b7280;
+    padding: 8px 0;
+}
+
+.uq-overheads-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.uq-overhead-card {
+    background: white;
+    border: 1px solid var(--border-light);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.uq-overhead-row {
+    display: grid;
+    gap: 8px;
+    align-items: center;
+}
+
+.uq-overhead-row-main {
+    grid-template-columns: minmax(120px, 1.2fr) minmax(110px, 0.9fr) minmax(80px, 0.7fr) 64px minmax(100px, 1fr) 40px;
+}
+
+.uq-overhead-row-pay {
+    grid-template-columns: auto minmax(100px, 0.8fr) 1fr;
+    align-items: center;
+}
+
+.uq-oh-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #374151;
+}
+
+.uq-oh-new-payee {
+    border: 1px dashed #d1d5db;
+    border-radius: 8px;
+    padding: 10px;
+    background: #fafafa;
+}
+
+.uq-oh-new-title {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #4b5563;
+}
+
+.uq-oh-new-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.uq-overhead-row select,
+.uq-overhead-row input {
+    width: 100%;
+    padding: 6px 8px;
+    font-size: 12px;
+    border: 1px solid var(--border-light);
+    border-radius: 6px;
+}
+
+.uq-oh-remove {
+    border: none;
+    background: #fef2f2;
+    color: #b91c1c;
+    border-radius: 6px;
+    padding: 8px;
+    cursor: pointer;
+    min-height: 36px;
+    min-width: 36px;
+}
+
+.uq-oh-remove:hover {
+    background: #fee2e2;
+}
+
+.uq-oh-remove:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
 .update-quote-footer {
     display: flex;
     justify-content: flex-end;
@@ -436,6 +568,16 @@ body.embedded-mode.uq-modal-open {
     .uq-charges-table {
         display: block;
         overflow-x: auto;
+    }
+
+    .uq-overhead-row-main,
+    .uq-overhead-row-pay,
+    .uq-oh-new-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .uq-overheads-head {
+        flex-direction: column;
     }
 }
 

@@ -49,6 +49,12 @@ class FinalQuote(Base):
         cascade="all, delete-orphan",
         order_by="FinalQuoteContainer.container_sequence, FinalQuoteContainer.id",
     )
+    planned_overheads = relationship(
+        "FinalQuoteOverhead",
+        back_populates="final_quote",
+        cascade="all, delete-orphan",
+        order_by="FinalQuoteOverhead.sort_order, FinalQuoteOverhead.id",
+    )
 
 
 class FinalQuoteContainer(Base):

@@ -15,6 +15,7 @@ from backend.models.finance import ShippingPayment, OverheadPayment
 from backend.models.overhead import Overhead
 from backend.models.payee import Payee
 from backend.models.final_quote import FinalQuote, FinalQuoteContainer, FinalQuoteCharge
+from backend.models.final_quote_overhead import FinalQuoteOverhead
 from backend.models.enquiry_economics import EnquiryEconomics
 from backend.config import get_frontend_config, UPLOAD_DIR, API_URL, ADMIN_USERS
 from backend.utils.logger import logger
@@ -63,6 +64,9 @@ _column_migrations = [
     ("enquiry_economics", "si_date", "DATE"),
     ("overhead_payments", "pay_to_type", "VARCHAR DEFAULT 'payee'"),
     ("overhead_payments", "cost_impact", "VARCHAR DEFAULT 'add_to_shipping_line'"),
+    ("final_quote_overheads", "pay_to_type", "VARCHAR DEFAULT 'payee'"),
+    ("final_quote_overheads", "payee_id", "INTEGER"),
+    ("final_quote_overheads", "payee_name", "VARCHAR"),
 ]
 with engine.connect() as _conn:
     _inspector = inspect(engine)

@@ -12,6 +12,7 @@ from backend.services.enquiry_economics_service import (
     serialize_overhead_payment,
     _overhead_conversion_rate,
 )
+from backend.services.payee_service import resolve_payee_for_booking
 from pydantic import BaseModel
 from typing import Optional, List, Union
 from datetime import date, datetime
@@ -144,25 +145,14 @@ class OverheadPaymentBook(BaseModel):
 
 
 def _resolve_payee(db: Session, payment: "OverheadPaymentCreate") -> "Payee | None":
-    """Return an existing payee, creating one inline when new details are given."""
     if payment.new_payee and payment.new_payee.payee_name:
-        existing = (
-            db.query(Payee)
-            .filter(Payee.payee_name == payment.new_payee.payee_name)
-            .first()
+        return resolve_payee_for_booking(
+            db,
+            new_payee=payment.new_payee.model_dump(exclude_none=True),
+            created_by=payment.created_by or "finance",
         )
-        if existing:
-            return existing
-        payee = Payee(
-            **payment.new_payee.model_dump(exclude_none=True),
-            status="pending",
-            submitted_by=payment.created_by or "finance",
-        )
-        db.add(payee)
-        db.flush()  # assign id without ending the transaction
-        return payee
     if payment.payee_id:
-        return db.query(Payee).filter(Payee.id == payment.payee_id).first()
+        return resolve_payee_for_booking(db, payee_id=payment.payee_id)
     return None
 
 

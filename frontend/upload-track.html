@@ -840,6 +840,19 @@
                                 <div class="amount" id="uqFinalQuoteAmount">₹0</div>
                             </div>
                         </div>
+                        <div class="uq-overheads-section" id="uqOverheadsSection">
+                            <div class="uq-overheads-head">
+                                <div>
+                                    <h3 class="uq-overheads-title"><i class="fas fa-coins"></i> Optional overheads</h3>
+                                    <p class="uq-overheads-hint">Not included on tax invoices. Payment and payee details are completed in Finance.</p>
+                                </div>
+                                <button type="button" class="btn btn-secondary uq-overheads-add" onclick="addUqPlannedOverheadRow()">
+                                    <i class="fas fa-plus"></i> Add overhead
+                                </button>
+                            </div>
+                            <div id="uqPlannedOverheadsEmpty" class="uq-overheads-empty">No optional overheads added.</div>
+                            <div id="uqPlannedOverheadsList" class="uq-overheads-list"></div>
+                        </div>
                     </section>
                 </div>
             </div>

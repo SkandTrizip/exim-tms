@@ -7,6 +7,10 @@ let uqState = {
     quoteId: null,
     initialQuote: null,
     finalContainers: [],
+    plannedOverheads: [],
+    overheadCatalog: [],
+    payeeCatalog: [],
+    shippingLineName: '',
     // Fallback cross-rates to INR, used until /api/exchange-rate/rates resolves.
     exchangeRates: { USD: 86.8, EUR: 94.35, GBP: 109.87, JPY: 0.55 },
     saving: false,
@@ -111,6 +115,19 @@ function ensureUpdateQuoteModalShell() {
                                 <label><i class="fas fa-money-bill-wave"></i> Final Quote Amount</label>
                                 <div class="amount" id="uqFinalQuoteAmount">₹0</div>
                             </div>
+                        </div>
+                        <div class="uq-overheads-section" id="uqOverheadsSection">
+                            <div class="uq-overheads-head">
+                                <div>
+                                    <h3 class="uq-overheads-title"><i class="fas fa-coins"></i> Optional overheads</h3>
+                                    <p class="uq-overheads-hint">Not included on tax invoices. Payment and payee details are completed in Finance.</p>
+                                </div>
+                                <button type="button" class="btn btn-secondary uq-overheads-add" onclick="addUqPlannedOverheadRow()">
+                                    <i class="fas fa-plus"></i> Add overhead
+                                </button>
+                            </div>
+                            <div id="uqPlannedOverheadsEmpty" class="uq-overheads-empty">No optional overheads added.</div>
+                            <div id="uqPlannedOverheadsList" class="uq-overheads-list"></div>
                         </div>
                     </section>
                 </div>
@@ -585,6 +602,227 @@ function syncAllFinalRowsFromDom() {
     document.querySelectorAll('#uqFinalTables tbody tr').forEach(syncRowToState);
 }
 
+function uqOverheadOptionsHtml(selectedId) {
+    const verified = uqState.overheadCatalog.filter(o => (o.status || '').toLowerCase() === 'verified');
+    const list = verified.length ? verified : uqState.overheadCatalog;
+    let html = '<option value="">Select type…</option>';
+    list.forEach((o) => {
+        const sel = String(o.id) === String(selectedId) ? ' selected' : '';
+        const cat = o.category ? ` · ${o.category}` : '';
+        html += `<option value="${o.id}"${sel}>${escapeUqAttr(o.overhead_name)}${cat}</option>`;
+    });
+    return html;
+}
+
+function escapeUqAttr(str) {
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function mapPlannedOverheadsFromApi(rows) {
+    return (rows || []).map((r) => ({
+        id: r.id,
+        overhead_id: r.overhead_id,
+        overhead_name: r.overhead_name,
+        cost_impact: r.cost_impact || 'add_to_shipping_line',
+        pay_to_type: r.pay_to_type || 'payee',
+        payee_id: r.payee_id || null,
+        payee_name: r.payee_name || '',
+        pay_to_name: r.pay_to_name || '',
+        amount: r.amount,
+        currency: r.currency || 'INR',
+        description: r.description || '',
+        new_payee: null,
+    }));
+}
+
+function uqPayeeOptionsHtml(selectedId) {
+    const verified = uqState.payeeCatalog.filter(p => (p.status || '').toLowerCase() === 'verified');
+    const list = verified.length ? verified : uqState.payeeCatalog;
+    let html = '<option value="">Select payee…</option>';
+    list.forEach((p) => {
+        const sel = String(p.id) === String(selectedId) ? ' selected' : '';
+        html += `<option value="${p.id}"${sel}>${escapeUqAttr(p.payee_name)}</option>`;
+    });
+    const newSel = String(selectedId) === '__new__' ? ' selected' : '';
+    html += `<option value="__new__"${newSel}>➕ Add new payee…</option>`;
+    return html;
+}
+
+function onUqOhPayToChange(selectEl) {
+    const row = selectEl.closest('.uq-overhead-card');
+    if (!row) return;
+    const type = selectEl.value;
+    const payeeWrap = row.querySelector('.uq-oh-payee-wrap');
+    const shipWrap = row.querySelector('.uq-oh-ship-wrap');
+    if (payeeWrap) payeeWrap.style.display = type === 'payee' ? '' : 'none';
+    if (shipWrap) shipWrap.style.display = type === 'shipping_line' ? '' : 'none';
+}
+
+function onUqOhPayeeChange(selectEl) {
+    const row = selectEl.closest('.uq-overhead-card');
+    if (!row) return;
+    const box = row.querySelector('.uq-oh-new-payee');
+    if (box) box.style.display = selectEl.value === '__new__' ? 'block' : 'none';
+}
+
+function renderUqPlannedOverheads() {
+    const listEl = document.getElementById('uqPlannedOverheadsList');
+    const emptyEl = document.getElementById('uqPlannedOverheadsEmpty');
+    if (!listEl) return;
+
+    const rows = uqState.plannedOverheads || [];
+    if (emptyEl) emptyEl.style.display = rows.length ? 'none' : 'block';
+
+    if (!rows.length) {
+        listEl.innerHTML = '';
+        return;
+    }
+
+    const currencies = getUqChargeCurrencies();
+    listEl.innerHTML = rows.map((row, idx) => {
+        const currOpts = currencies.map(c =>
+            `<option value="${c}"${String(row.currency).toUpperCase() === c ? ' selected' : ''}>${c}</option>`
+        ).join('');
+        const lineSel = row.cost_impact === 'add_to_shipping_line' ? ' selected' : '';
+        const clientSel = row.cost_impact === 'deduct_from_client' ? ' selected' : '';
+        const payTo = row.pay_to_type || 'payee';
+        const payeeSel = payTo === 'payee' ? ' selected' : '';
+        const shipSel = payTo === 'shipping_line' ? ' selected' : '';
+        const shipVal = escapeUqAttr(row.pay_to_name || uqState.shippingLineName || '');
+        const payeeSelVal = row.new_payee ? '__new__' : (row.payee_id || '');
+        const np = row.new_payee || {};
+        return `
+            <div class="uq-overhead-card" data-oh-idx="${idx}">
+                <div class="uq-overhead-row uq-overhead-row-main">
+                    <select class="uq-oh-overhead" aria-label="Overhead type">${uqOverheadOptionsHtml(row.overhead_id)}</select>
+                    <select class="uq-oh-side" aria-label="Cost side">
+                        <option value="add_to_shipping_line"${lineSel}>Line side cost</option>
+                        <option value="deduct_from_client"${clientSel}>Client side</option>
+                    </select>
+                    <input type="number" class="uq-oh-amount" step="0.01" min="0" placeholder="Amount" value="${row.amount != null ? row.amount : ''}" aria-label="Amount">
+                    <select class="uq-oh-currency" aria-label="Currency">${currOpts}</select>
+                    <input type="text" class="uq-oh-desc" placeholder="Note (optional)" value="${escapeUqAttr(row.description || '')}" aria-label="Description">
+                    <button type="button" class="uq-oh-remove" title="Remove" onclick="removeUqPlannedOverheadRow(${idx})" aria-label="Remove overhead">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+                <div class="uq-overhead-row uq-overhead-row-pay">
+                    <label class="uq-oh-label">Pay to</label>
+                    <select class="uq-oh-pay-to" onchange="onUqOhPayToChange(this)" aria-label="Pay to type">
+                        <option value="payee"${payeeSel}>Payee</option>
+                        <option value="shipping_line"${shipSel}>Shipping line</option>
+                    </select>
+                    <div class="uq-oh-payee-wrap" style="display:${payTo === 'payee' ? '' : 'none'};">
+                        <select class="uq-oh-payee" onchange="onUqOhPayeeChange(this)" aria-label="Payee">${uqPayeeOptionsHtml(payeeSelVal === '__new__' ? '' : payeeSelVal)}</select>
+                    </div>
+                    <div class="uq-oh-ship-wrap" style="display:${payTo === 'shipping_line' ? '' : 'none'};">
+                        <input type="text" class="uq-oh-ship-name" placeholder="Shipping line name" value="${shipVal}" aria-label="Shipping line name">
+                    </div>
+                </div>
+                <div class="uq-oh-new-payee" style="display:${payeeSelVal === '__new__' && payTo === 'payee' ? 'block' : 'none'};">
+                    <p class="uq-oh-new-title"><i class="fas fa-user-plus"></i> New payee (pending verification)</p>
+                    <div class="uq-oh-new-grid">
+                        <input type="text" class="uq-np-name" placeholder="Payee name *" value="${escapeUqAttr(np.payee_name || '')}">
+                        <input type="text" class="uq-np-contact" placeholder="Contact" value="${escapeUqAttr(np.contact_number || '')}">
+                        <input type="text" class="uq-np-account" placeholder="Account no." value="${escapeUqAttr(np.account_number || '')}">
+                        <input type="text" class="uq-np-ifsc" placeholder="IFSC" value="${escapeUqAttr(np.ifsc_code || '')}">
+                        <input type="text" class="uq-np-bank" placeholder="Bank" value="${escapeUqAttr(np.bank || '')}">
+                        <input type="text" class="uq-np-gst" placeholder="GSTIN" value="${escapeUqAttr(np.gst_number || '')}">
+                    </div>
+                </div>
+            </div>`;
+    }).join('');
+}
+
+function addUqPlannedOverheadRow() {
+    uqState.plannedOverheads.push({
+        id: null,
+        overhead_id: null,
+        cost_impact: 'add_to_shipping_line',
+        pay_to_type: 'payee',
+        payee_id: null,
+        pay_to_name: uqState.shippingLineName || '',
+        amount: '',
+        currency: 'INR',
+        description: '',
+        new_payee: null,
+    });
+    renderUqPlannedOverheads();
+}
+
+function removeUqPlannedOverheadRow(idx) {
+    uqState.plannedOverheads.splice(idx, 1);
+    renderUqPlannedOverheads();
+}
+
+function syncPlannedOverheadsFromDom() {
+    const listEl = document.getElementById('uqPlannedOverheadsList');
+    if (!listEl) return;
+    const next = [];
+    listEl.querySelectorAll('.uq-overhead-card').forEach((rowEl, idx) => {
+        const prev = uqState.plannedOverheads[idx] || {};
+        const overheadId = rowEl.querySelector('.uq-oh-overhead')?.value;
+        const amount = parseFloat(rowEl.querySelector('.uq-oh-amount')?.value);
+        if (!overheadId || !Number.isFinite(amount) || amount <= 0) return;
+        const payToType = rowEl.querySelector('.uq-oh-pay-to')?.value || 'payee';
+        const entry = {
+            id: prev.id || null,
+            overhead_id: parseInt(overheadId, 10),
+            cost_impact: rowEl.querySelector('.uq-oh-side')?.value || 'add_to_shipping_line',
+            pay_to_type: payToType,
+            amount,
+            currency: rowEl.querySelector('.uq-oh-currency')?.value || 'INR',
+            description: (rowEl.querySelector('.uq-oh-desc')?.value || '').trim(),
+        };
+        if (payToType === 'shipping_line') {
+            entry.pay_to_name = (rowEl.querySelector('.uq-oh-ship-name')?.value || '').trim();
+        } else {
+            const payeeSel = rowEl.querySelector('.uq-oh-payee')?.value;
+            if (payeeSel === '__new__') {
+                const npName = (rowEl.querySelector('.uq-np-name')?.value || '').trim();
+                if (npName) {
+                    entry.new_payee = {
+                        payee_name: npName,
+                        contact_number: (rowEl.querySelector('.uq-np-contact')?.value || '').trim() || undefined,
+                        account_number: (rowEl.querySelector('.uq-np-account')?.value || '').trim() || undefined,
+                        ifsc_code: (rowEl.querySelector('.uq-np-ifsc')?.value || '').trim() || undefined,
+                        bank: (rowEl.querySelector('.uq-np-bank')?.value || '').trim() || undefined,
+                        gst_number: (rowEl.querySelector('.uq-np-gst')?.value || '').trim() || undefined,
+                    };
+                }
+            } else if (payeeSel) {
+                entry.payee_id = parseInt(payeeSel, 10);
+            }
+        }
+        next.push(entry);
+    });
+    uqState.plannedOverheads = next;
+}
+
+async function fetchOverheadCatalogForUq() {
+    try {
+        const res = await fetch(`${CONFIG.API_URL}/api/overheads/`);
+        if (res.ok) {
+            uqState.overheadCatalog = await res.json();
+        }
+    } catch (_) {
+        uqState.overheadCatalog = [];
+    }
+}
+
+async function fetchPayeeCatalogForUq() {
+    try {
+        const res = await fetch(`${CONFIG.API_URL}/api/payees/`);
+        if (res.ok) {
+            uqState.payeeCatalog = await res.json();
+        }
+    } catch (_) {
+        uqState.payeeCatalog = [];
+    }
+}
+
 async function fetchExchangeRateForUq() {
     try {
         const res = await fetch(`${CONFIG.API_URL}/api/exchange-rate/rates`);
@@ -672,6 +910,8 @@ async function openUpdateQuoteModalInternal(quote, options = {}) {
         const [initialRes, finalRes] = await Promise.all([
             fetch(`${CONFIG.API_URL}/api/quotes/${quote.id}/initial`),
             fetch(`${CONFIG.API_URL}/api/quotes/${quote.id}/final`),
+            fetchOverheadCatalogForUq(),
+            fetchPayeeCatalogForUq(),
         ]);
 
         if (!initialRes.ok) {
@@ -684,14 +924,23 @@ async function openUpdateQuoteModalInternal(quote, options = {}) {
 
         uqState.quoteId = initialQuote.id;
         uqState.initialQuote = initialQuote;
+        uqState.shippingLineName = initialQuote.shipping_line || '';
 
+        let finalQuote = null;
         if (finalRes.ok) {
-            const finalQuote = await finalRes.json();
+            finalQuote = await finalRes.json();
+            if (finalQuote?.shipping_line) {
+                uqState.shippingLineName = finalQuote.shipping_line;
+            }
             uqState.finalContainers = finalQuote
                 ? mapApiQuoteToContainers(finalQuote)
                 : mapApiQuoteToContainers(initialQuote);
+            uqState.plannedOverheads = finalQuote
+                ? mapPlannedOverheadsFromApi(finalQuote.planned_overheads)
+                : [];
         } else {
             uqState.finalContainers = mapApiQuoteToContainers(initialQuote);
+            uqState.plannedOverheads = [];
         }
 
         if (loading) loading.style.display = 'none';
@@ -702,6 +951,7 @@ async function openUpdateQuoteModalInternal(quote, options = {}) {
         updateInitialTotals(initialContainers);
         renderFinalTables();
         updateFinalTotals();
+        renderUqPlannedOverheads();
     } catch (err) {
         closeUpdateQuoteModal();
         showModal('Error', err.message || 'Could not load quote for update.', 'error');
@@ -734,6 +984,7 @@ async function saveFinalQuoteRevision() {
 async function persistFinalQuoteRevision(remarks) {
     if (uqState.saving || !uqState.quoteId) return;
     syncAllFinalRowsFromDom();
+    syncPlannedOverheadsFromDom();
 
     const lineTotal = sumContainersInr(uqState.finalContainers, false);
     const payload = {
@@ -741,6 +992,25 @@ async function persistFinalQuoteRevision(remarks) {
         final_quote_inr: lineTotal,
         remarks_reason: remarks.remarks_reason,
         remarks_other: remarks.remarks_other,
+        planned_overheads: uqState.plannedOverheads.map((r) => {
+            const item = {
+                ...(r.id ? { id: r.id } : {}),
+                overhead_id: r.overhead_id,
+                cost_impact: r.cost_impact,
+                pay_to_type: r.pay_to_type || 'payee',
+                amount: r.amount,
+                currency: r.currency || 'INR',
+                description: r.description || null,
+            };
+            if (item.pay_to_type === 'shipping_line') {
+                item.pay_to_name = r.pay_to_name || uqState.shippingLineName || null;
+            } else if (r.new_payee) {
+                item.new_payee = r.new_payee;
+            } else if (r.payee_id) {
+                item.payee_id = r.payee_id;
+            }
+            return item;
+        }),
         containers: uqState.finalContainers.map((c) => ({
             container_type: c.container_type,
             charges: c.charges.map((ch) => ({
@@ -815,3 +1085,7 @@ window.openUpdateQuoteModal = openUpdateQuoteModal;
 window.openUpdateQuoteModalFromHost = openUpdateQuoteModalFromHost;
 window.closeUpdateQuoteModal = closeUpdateQuoteModal;
 window.saveFinalQuoteRevision = saveFinalQuoteRevision;
+window.addUqPlannedOverheadRow = addUqPlannedOverheadRow;
+window.removeUqPlannedOverheadRow = removeUqPlannedOverheadRow;
+window.onUqOhPayToChange = onUqOhPayToChange;
+window.onUqOhPayeeChange = onUqOhPayeeChange;
