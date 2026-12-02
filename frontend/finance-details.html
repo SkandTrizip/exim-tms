@@ -157,6 +157,14 @@
                                 </button>
                             </div>
 
+                            <details class="finance-line-preview" id="shippingLineItemsPreviewWrap" open
+                                style="margin-bottom: 16px; border: 1px solid var(--border-light); border-radius: 8px; padding: 12px 14px; background: #f8fafc;">
+                                <summary style="cursor: pointer; font-size: 13px; font-weight: 700; color: var(--navy-800);">
+                                    <i class="fas fa-list-ul" style="color: var(--primary); margin-right: 6px;"></i> Shipping line charge lines
+                                </summary>
+                                <div id="shippingLineItemsPreview" style="margin-top: 12px;"></div>
+                            </details>
+
                             <!-- Quick Entry Form -->
                             <div class="quick-entry-form"
                                 style="background: var(--gray-50); padding: 16px; border-radius: 8px; border: 1px solid var(--border-light); margin-bottom: 20px;">
@@ -210,12 +218,14 @@
                                             <th style="padding: 12px; color: var(--text-tertiary);">Date</th>
                                             <th style="padding: 12px; text-align: right; color: var(--text-tertiary);">
                                                 Amount</th>
+                                            <th style="padding: 12px; text-align: center; color: var(--text-tertiary);">
+                                                Zoho Bill</th>
                                         </tr>
                                     </thead>
                                     <tbody id="paymentsTableBody">
                                         <!-- Will be populated dynamically -->
                                         <tr>
-                                            <td colspan="5"
+                                            <td colspan="6"
                                                 style="padding: 24px; text-align: center; color: var(--text-tertiary);">
                                                 Loading payments...</td>
                                         </tr>
@@ -246,6 +256,14 @@
                             <p style="color: var(--text-tertiary); font-size: 13px; margin: 0 0 16px;">
                                 Add intermittent overheads as payable line items and record who they are paid to.
                             </p>
+
+                            <details class="finance-line-preview" id="overheadItemsPreviewWrap" open
+                                style="margin-bottom: 16px; border: 1px solid var(--border-light); border-radius: 8px; padding: 12px 14px; background: #f8fafc;">
+                                <summary style="cursor: pointer; font-size: 13px; font-weight: 700; color: var(--navy-800);">
+                                    <i class="fas fa-list-ul" style="color: var(--primary); margin-right: 6px;"></i> Overhead line items
+                                </summary>
+                                <div id="overheadItemsPreview" style="margin-top: 12px;"></div>
+                            </details>
 
                             <div class="quick-entry-form"
                                 style="background: var(--gray-50); padding: 16px; border-radius: 8px; border: 1px solid var(--border-light); margin-bottom: 20px;">

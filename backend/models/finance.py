@@ -16,6 +16,11 @@ class ShippingPayment(Base):
     currency = Column(String, default="INR")
     description = Column(String, nullable=True)
     payment_type = Column(String, default="Main") # "Main" or "Additional"
+    zoho_bill_id = Column(String, nullable=True, index=True)
+    zoho_bill_number = Column(String, nullable=True)
+    zoho_sync_status = Column(String, nullable=True)  # pending | synced | failed
+    zoho_sync_error = Column(String, nullable=True)
+    zoho_synced_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 
@@ -53,5 +58,10 @@ class OverheadPayment(Base):
     payment_date = Column(Date, nullable=True)
 
     created_by = Column(String, nullable=True)
+    zoho_bill_id = Column(String, nullable=True, index=True)
+    zoho_bill_number = Column(String, nullable=True)
+    zoho_sync_status = Column(String, nullable=True)
+    zoho_sync_error = Column(String, nullable=True)
+    zoho_synced_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     modified_at = Column(DateTime, onupdate=datetime.datetime.utcnow)

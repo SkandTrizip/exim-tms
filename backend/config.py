@@ -40,6 +40,19 @@ POSTGRES_HOST = os.getenv("POSTGRES_HOST", "generalagent.postgres.database.azure
 POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5432")
 EXCHANGE_RATE_API_KEY = os.getenv("EXCHANGE_RATE_API_KEY", "602d23926fb209dcce76d258")
 
+# Zoho Books (India datacenter defaults; override for .com / .eu if needed)
+ZOHO_CLIENT_ID = (os.getenv("ZOHO_CLIENT_ID") or "").strip()
+ZOHO_CLIENT_SECRET = (os.getenv("ZOHO_CLIENT_SECRET") or "").strip()
+ZOHO_REFRESH_TOKEN = (os.getenv("ZOHO_REFRESH_TOKEN") or "").strip()
+ZOHO_BOOKS_ORG_ID = (os.getenv("ZOHO_BOOKS_ORG_ID") or "").strip()
+ZOHO_ACCOUNTS_URL = (os.getenv("ZOHO_ACCOUNTS_URL") or "https://accounts.zoho.in").strip()
+ZOHO_API_BASE = (os.getenv("ZOHO_API_BASE") or "https://www.zohoapis.in/books/v3").strip()
+ZOHO_AUTO_BOOK_BILLS = (os.getenv("ZOHO_AUTO_BOOK_BILLS") or "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
 # POSTGRES_USER = os.getenv("POSTGRES_USER", "postgres")
 # POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "Skand0822%40")
 # POSTGRES_DB = os.getenv("POSTGRES_DB", "exim_local")

@@ -502,6 +502,13 @@ def serialize_overhead_payment(db: Session, row: OverheadPayment) -> dict:
         "payment_date": payment_date.isoformat() if payment_date else None,
         "created_by": row.created_by,
         "from_final_quote": overhead_payment_from_final_quote(db, row.id),
+        "zoho_bill_id": row.zoho_bill_id,
+        "zoho_bill_number": row.zoho_bill_number,
+        "zoho_sync_status": row.zoho_sync_status,
+        "zoho_sync_error": row.zoho_sync_error,
+        "zoho_synced_at": (
+            row.zoho_synced_at.isoformat() if getattr(row, "zoho_synced_at", None) else None
+        ),
         "created_at": created_at.isoformat() if created_at else None,
         "modified_at": modified_at.isoformat() if modified_at else None,
     }

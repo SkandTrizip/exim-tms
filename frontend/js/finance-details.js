@@ -1,6 +1,8 @@
 
 let enquiryId = null;
 let currentEnquiry = null;
+let financeQuoteContainers = [];
+let zohoBooksEnabled = false;
 
 document.addEventListener('DOMContentLoaded', async function () {
     const urlParams = new URLSearchParams(window.location.search);
@@ -12,6 +14,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         return;
     }
 
+    await loadZohoIntegrationStatus();
     await fetchEnquiryDetails();
     await fetchUploadedDocuments();
     await fetchFinanceStatus();
@@ -83,6 +86,87 @@ function ovpAuthHeaders() {
     return t ? { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }
              : { 'Content-Type': 'application/json' };
 }
+
+async function loadZohoIntegrationStatus() {
+    try {
+        const res = await fetch(`${CONFIG.API_URL}/api/zoho/status`, { headers: ovpAuthHeaders() });
+        if (res.ok) {
+            const data = await res.json();
+            zohoBooksEnabled = !!data.configured;
+        }
+    } catch (_) {
+        zohoBooksEnabled = false;
+    }
+}
+
+function zohoBillInnerHtml(record, kind, paymentId) {
+    if (!zohoBooksEnabled) return '';
+    const st = String(record.zoho_sync_status || '').toLowerCase();
+    const billNo = ovpEscape(record.zoho_bill_number || record.zoho_bill_id || '');
+    if (st === 'synced') {
+        return `<div style="margin-top:4px;" title="Zoho bill ${billNo}">
+            <span style="font-size:10px;font-weight:700;color:#047857;background:#d1fae5;padding:2px 8px;border-radius:4px;">Zoho ${billNo || '✓'}</span>
+        </div>`;
+    }
+    if (st === 'failed') {
+        const err = ovpEscape(record.zoho_sync_error || 'Sync failed');
+        const retryFn = kind === 'shipping' ? `pushZohoShippingBill(${paymentId}, true)` : `pushZohoOverheadBill(${paymentId}, true)`;
+        return `<div style="margin-top:4px;">
+            <span style="display:block;font-size:10px;font-weight:700;color:#b91c1c;" title="${err}">Zoho failed</span>
+            <button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:10px;" onclick="${retryFn}">Retry Zoho</button>
+        </div>`;
+    }
+    const pushFn = kind === 'shipping' ? `pushZohoShippingBill(${paymentId})` : `pushZohoOverheadBill(${paymentId})`;
+    return `<div style="margin-top:4px;">
+        <button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:10px;" onclick="${pushFn}">Book in Zoho</button>
+    </div>`;
+}
+
+function zohoBillCellHtml(record, kind, paymentId) {
+    if (!zohoBooksEnabled) {
+        return '<td style="padding:12px;text-align:center;font-size:11px;color:var(--text-tertiary);">—</td>';
+    }
+    return `<td style="padding:12px;text-align:center;">${zohoBillInnerHtml(record, kind, paymentId) || '—'}</td>`;
+}
+
+async function pushZohoShippingBill(paymentId, forceRetry) {
+    if (!paymentId) return;
+    const url = `${CONFIG.API_URL}/api/zoho/bills/shipping-payment/${paymentId}${forceRetry ? '?force=true' : ''}`;
+    try {
+        const res = await fetch(url, { method: 'POST', headers: ovpAuthHeaders() });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            alert(body.detail || 'Could not create Zoho bill.');
+            return;
+        }
+        await fetchFinanceStatus();
+        alert(`Bill booked in Zoho (${body.zoho_bill_number || body.zoho_bill_id || 'OK'}).`);
+    } catch (e) {
+        console.error(e);
+        alert('Network error while booking bill in Zoho.');
+    }
+}
+
+async function pushZohoOverheadBill(paymentId, forceRetry) {
+    if (!paymentId) return;
+    const url = `${CONFIG.API_URL}/api/zoho/bills/overhead-payment/${paymentId}${forceRetry ? '?force=true' : ''}`;
+    try {
+        const res = await fetch(url, { method: 'POST', headers: ovpAuthHeaders() });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            alert(body.detail || 'Could not create Zoho bill.');
+            return;
+        }
+        await fetchOverheadPayments();
+        alert(`Bill booked in Zoho (${body.zoho_bill_number || body.zoho_bill_id || 'OK'}).`);
+    } catch (e) {
+        console.error(e);
+        alert('Network error while booking bill in Zoho.');
+    }
+}
+
+window.pushZohoShippingBill = pushZohoShippingBill;
+window.pushZohoOverheadBill = pushZohoOverheadBill;
 
 async function loadOverheadSection() {
     try {
@@ -259,6 +343,8 @@ function renderOverheadPaymentsTable(rows) {
     overheadAddToLineTotal = 0;
     overheadDeductClientTotal = 0;
 
+    renderOverheadItemsPreview(rows || []);
+
     if (!rows || rows.length === 0) {
         tbody.innerHTML = '<tr><td colspan="7" style="padding: 24px; text-align: center; color: var(--text-tertiary);">No overheads booked yet.</td></tr>';
         if (totalEl) totalEl.textContent = '₹0.00';
@@ -296,6 +382,7 @@ function renderOverheadPaymentsTable(rows) {
                 <td style="padding:12px;text-align:center;white-space:nowrap;">
                     ${bookBtn}
                     <button type="button" class="btn btn-outline" style="padding:4px 8px;font-size:11px;color:var(--danger,#dc2626);border-color:#fecaca;" title="Delete" onclick="deleteOverheadPayment(${r.id})"><i class="fas fa-trash"></i></button>
+                    ${zohoBillInnerHtml(r, 'overhead', r.id)}
                 </td>
             </tr>`;
     }).join('');
@@ -460,6 +547,9 @@ async function fetchEnquiryDetails() {
                         console.warn('Final quote unavailable, using accepted quote for finance totals.', e);
                     }
 
+                    financeQuoteContainers = quoteContainers;
+                    renderShippingLineItemsPreview(quoteContainers);
+
                     const { shippingLineTotal, vendorTotal } = computeQuoteTotalsInr(quoteContainers);
                     const roes = findOceanFreightRoes(quoteContainers);
                     if (roes.lineRoe != null) oceanFreightLineRoe = roes.lineRoe;
@@ -487,6 +577,149 @@ async function fetchEnquiryDetails() {
     } catch (error) {
         console.error('Error fetching enquiry details:', error);
     }
+}
+
+function financeEscapeHtml(str) {
+    if (typeof escapeHtml === 'function') return escapeHtml(str == null ? '' : String(str));
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function financePreviewTableStyle() {
+    return 'width:100%;border-collapse:collapse;font-size:12px;';
+}
+
+function financePreviewTh() {
+    return 'padding:8px 10px;text-align:left;color:var(--text-tertiary);font-size:11px;border-bottom:1px solid #e2e8f0;background:#fff;';
+}
+
+function financePreviewTd() {
+    return 'padding:8px 10px;border-bottom:1px solid #f1f5f9;color:var(--navy-800);';
+}
+
+function renderShippingLineItemsPreview(containers) {
+    const host = document.getElementById('shippingLineItemsPreview');
+    const wrap = document.getElementById('shippingLineItemsPreviewWrap');
+    if (!host) return;
+
+    const lines = [];
+    (containers || []).forEach((c) => {
+        const ctype = c.container_type || '';
+        (c.charges || []).forEach((ch) => {
+            if (ch.account_type !== 'On Your Account') return;
+            const inr = ch.final_inr_amount != null
+                ? Number(ch.final_inr_amount)
+                : Math.round(calcChargeInrFromRaw(ch));
+            lines.push({
+                container: ctype,
+                desc: ch.charge_description || '—',
+                curr: (ch.currency || 'INR').toUpperCase(),
+                qty: ch.quantity,
+                rate: ch.rate,
+                inr,
+            });
+        });
+    });
+
+    if (!lines.length) {
+        host.innerHTML = '<p style="margin:0;font-size:12px;color:var(--text-tertiary);">No shipping line charge lines on the final quote.</p>';
+        if (wrap) wrap.open = true;
+        return;
+    }
+
+    const total = lines.reduce((s, l) => s + (l.inr || 0), 0);
+    host.innerHTML = `
+        <table style="${financePreviewTableStyle()}">
+            <thead><tr>
+                <th style="${financePreviewTh()}">Container</th>
+                <th style="${financePreviewTh()}">Charge</th>
+                <th style="${financePreviewTh()}">Curr</th>
+                <th style="${financePreviewTh()}">Qty</th>
+                <th style="${financePreviewTh()}">Rate</th>
+                <th style="${financePreviewTh()} text-align:right;">Line (INR)</th>
+            </tr></thead>
+            <tbody>
+                ${lines.map((l) => `
+                    <tr>
+                        <td style="${financePreviewTd()}">${financeEscapeHtml(l.container || '—')}</td>
+                        <td style="${financePreviewTd()}">${financeEscapeHtml(l.desc)}</td>
+                        <td style="${financePreviewTd()}">${financeEscapeHtml(l.curr)}</td>
+                        <td style="${financePreviewTd()}">${l.qty != null ? l.qty : '—'}</td>
+                        <td style="${financePreviewTd()}">${l.rate != null ? l.rate : '—'}</td>
+                        <td style="${financePreviewTd()} text-align:right;font-weight:600;">₹${Math.round(l.inr || 0).toLocaleString()}</td>
+                    </tr>`).join('')}
+            </tbody>
+            <tfoot><tr>
+                <td colspan="5" style="${financePreviewTd()} text-align:right;font-weight:700;color:var(--navy-700);">Total (INR)</td>
+                <td style="${financePreviewTd()} text-align:right;font-weight:700;color:var(--primary);">₹${Math.round(total).toLocaleString()}</td>
+            </tr></tfoot>
+        </table>`;
+}
+
+function calcChargeInrFromRaw(ch) {
+    const qty = parseFloat(ch.quantity) || 0;
+    const rate = parseFloat(ch.rate) || 0;
+    const ex = parseFloat(ch.exchange_rate) || 1;
+    const curr = String(ch.currency || 'INR').toUpperCase();
+    const tot = qty * rate;
+    return curr !== 'INR' ? tot * ex : tot;
+}
+
+function renderOverheadItemsPreview(rows) {
+    const host = document.getElementById('overheadItemsPreview');
+    if (!host) return;
+
+    if (!rows || !rows.length) {
+        host.innerHTML = '<p style="margin:0;font-size:12px;color:var(--text-tertiary);">No overheads booked for this job yet.</p>';
+        return;
+    }
+
+    host.innerHTML = `
+        <table style="${financePreviewTableStyle()}">
+            <thead><tr>
+                <th style="${financePreviewTh()}">Overhead</th>
+                <th style="${financePreviewTh()}">Pay to</th>
+                <th style="${financePreviewTh()}">Side</th>
+                <th style="${financePreviewTh()}">Status</th>
+                <th style="${financePreviewTh()} text-align:right;">Amount (INR)</th>
+            </tr></thead>
+            <tbody>
+                ${rows.map((r) => {
+                    const inr = overheadInrAmount(r);
+                    const side = r.cost_impact === 'deduct_from_client' ? 'Client' : 'Line';
+                    const badge = r.from_final_quote ? ' <span style="font-size:10px;color:#047857;">(Final quote)</span>' : '';
+                    return `
+                    <tr>
+                        <td style="${financePreviewTd()}">${financeEscapeHtml(r.overhead_name || '—')}${badge}</td>
+                        <td style="${financePreviewTd()}">${financeEscapeHtml(r.payee_name || '—')}</td>
+                        <td style="${financePreviewTd()}">${side}</td>
+                        <td style="${financePreviewTd()}">${financeEscapeHtml((r.status || 'to_be_booked').replace(/_/g, ' '))}</td>
+                        <td style="${financePreviewTd()} text-align:right;font-weight:600;">₹${Math.round(inr).toLocaleString()}</td>
+                    </tr>`;
+                }).join('')}
+            </tbody>
+        </table>`;
+}
+
+/** De-duplicate tracking uploads (same type + filename); keep latest row. */
+function dedupeFinanceDocuments(documents) {
+    const byKey = new Map();
+    (documents || []).forEach((doc) => {
+        const type = (doc.document_type || 'doc').toLowerCase().trim();
+        const name = (doc.file_name || '').trim().toLowerCase();
+        if (!name) return;
+        const key = `${type}::${name}`;
+        const prev = byKey.get(key);
+        if (!prev || Number(doc.id || 0) > Number(prev.id || 0)) {
+            byKey.set(key, doc);
+        }
+    });
+    return Array.from(byKey.values()).sort((a, b) => {
+        const la = financeDocumentTypeLabel(a.document_type);
+        const lb = financeDocumentTypeLabel(b.document_type);
+        return la.localeCompare(lb) || String(a.file_name || '').localeCompare(String(b.file_name || ''));
+    });
 }
 
 /** Map stored document_type (and common variants) → label for Finance reference docs */
@@ -549,6 +782,8 @@ async function fetchUploadedDocuments() {
         }
 
         listElement.innerHTML = '';
+
+        documents = dedupeFinanceDocuments(documents);
 
         if (documents.length === 0) {
             setMessage('No documents uploaded yet.');
@@ -627,7 +862,7 @@ function populatePaymentsTable(payments) {
     if (!tbody) return;
 
     if (!payments || payments.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="padding: 24px; text-align: center; color: var(--text-tertiary);">No payments recorded yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="padding: 24px; text-align: center; color: var(--text-tertiary);">No payments recorded yet.</td></tr>';
         totalEl.textContent = '₹0.00';
         return;
     }
@@ -649,6 +884,7 @@ function populatePaymentsTable(payments) {
             <td style="padding: 12px; font-family: monospace; font-weight: 600;">${formatUtrNumbers(p.utr_number)}</td>
             <td style="padding: 12px;">${formatPaymentDates(p.payment_date)}</td>
             <td style="padding: 12px; text-align: right; font-weight: 700; color: var(--navy-800);">₹${p.amount.toLocaleString()}</td>
+            ${zohoBillCellHtml(p, 'shipping', p.id)}
         `;
         tbody.appendChild(row);
     });

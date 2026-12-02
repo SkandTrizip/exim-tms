@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models.finance import ShippingPayment, OverheadPayment
@@ -16,6 +16,11 @@ from backend.services.payee_service import resolve_payee_for_booking
 from pydantic import BaseModel
 from typing import Optional, List, Union
 from datetime import date, datetime
+from backend.config import ZOHO_AUTO_BOOK_BILLS
+from backend.services.zoho_background import (
+    push_overhead_payment_bill_async,
+    push_shipping_payment_bill_async,
+)
 from backend.utils.logger import logger
 
 
@@ -40,7 +45,11 @@ class ShippingPaymentCreate(BaseModel):
     payment_type: Optional[str] = "Main"
 
 @router.post("/shipping-payment")
-def record_shipping_payment(payment: ShippingPaymentCreate, db: Session = Depends(get_db)):
+def record_shipping_payment(
+    payment: ShippingPaymentCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     utr_values = payment.utr_number if isinstance(payment.utr_number, list) else [payment.utr_number]
     payment_dates = payment.payment_date if isinstance(payment.payment_date, list) else [payment.payment_date]
     payload = payment.model_dump()
@@ -59,6 +68,7 @@ def record_shipping_payment(payment: ShippingPaymentCreate, db: Session = Depend
             .first()
         )
 
+    saved_payment = existing
     if existing:
         logger.info(
             "Updating existing shipping payment for enquiry %s (UTRs: %s)",
@@ -77,8 +87,8 @@ def record_shipping_payment(payment: ShippingPaymentCreate, db: Session = Depend
             payment.enquiry_id,
             ", ".join(utr_values),
         )
-        new_payment = ShippingPayment(**payload)
-        db.add(new_payment)
+        saved_payment = ShippingPayment(**payload)
+        db.add(saved_payment)
     
     # Also update shipment status to reflect payment done (at least one main payment)
     status = db.query(ShipmentStatus).filter(ShipmentStatus.enquiry_id == payment.enquiry_id).first()
@@ -90,6 +100,10 @@ def record_shipping_payment(payment: ShippingPaymentCreate, db: Session = Depend
     status.pay_line = datetime.now()
     
     db.commit()
+    if saved_payment:
+        db.refresh(saved_payment)
+        if ZOHO_AUTO_BOOK_BILLS and saved_payment.id:
+            background_tasks.add_task(push_shipping_payment_bill_async, saved_payment.id)
     return {"message": "Payment recorded successfully"}
 
 @router.get("/shipping-payment/{enquiry_id}")
@@ -267,7 +281,12 @@ def get_overhead_payments(enquiry_id: int, db: Session = Depends(get_db)):
 
 
 @router.patch("/overhead-payment/{id}/book")
-def book_overhead_payment(id: int, data: OverheadPaymentBook, db: Session = Depends(get_db)):
+def book_overhead_payment(
+    id: int,
+    data: OverheadPaymentBook,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     record = db.query(OverheadPayment).filter(OverheadPayment.id == id).first()
     if not record:
         raise HTTPException(status_code=404, detail="Overhead payment not found")
@@ -279,6 +298,8 @@ def book_overhead_payment(id: int, data: OverheadPaymentBook, db: Session = Depe
     db.commit()
     db.refresh(record)
     _resync_economics(db, record.enquiry_id)
+    if ZOHO_AUTO_BOOK_BILLS and (data.status or "paid") in ("paid", "booked"):
+        background_tasks.add_task(push_overhead_payment_bill_async, record.id)
     return serialize_overhead_payment(db, record)
 
 

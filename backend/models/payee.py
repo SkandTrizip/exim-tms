@@ -33,6 +33,7 @@ class Payee(Base):
     ifsc_code        = Column(String)
     bank             = Column(String)
     bank_branch      = Column(String)
+    zoho_vendor_id   = Column(String, nullable=True)
 
     # Verification workflow (mirrors other masters)
     status       = Column(String, default="pending")  # pending | verified | rejected
