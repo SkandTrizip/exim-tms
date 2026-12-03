@@ -509,6 +509,11 @@ def serialize_overhead_payment(db: Session, row: OverheadPayment) -> dict:
         "zoho_synced_at": (
             row.zoho_synced_at.isoformat() if getattr(row, "zoho_synced_at", None) else None
         ),
+        "zoho_utr_synced_at": (
+            row.zoho_utr_synced_at.isoformat()
+            if getattr(row, "zoho_utr_synced_at", None)
+            else None
+        ),
         "created_at": created_at.isoformat() if created_at else None,
         "modified_at": modified_at.isoformat() if modified_at else None,
     }

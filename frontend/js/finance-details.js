@@ -34,6 +34,8 @@ let overheadAddToLineTotal = 0;
 let overheadDeductClientTotal = 0;
 let oceanFreightLineRoe = null;
 let oceanFreightClientRoe = null;
+let financeHasShippingBill = false;
+let recordedShippingPaymentsTotal = 0;
 
 function overheadConversionRoe(row) {
     if (row.applied_roe != null && Number(row.applied_roe) > 0) {
@@ -104,8 +106,12 @@ function zohoBillInnerHtml(record, kind, paymentId) {
     const st = String(record.zoho_sync_status || '').toLowerCase();
     const billNo = ovpEscape(record.zoho_bill_number || record.zoho_bill_id || '');
     if (st === 'synced') {
+        const syncUtrFn = kind === 'shipping'
+            ? `syncZohoUtrFromShipping(${paymentId})`
+            : `syncZohoUtrFromOverhead(${paymentId})`;
         return `<div style="margin-top:4px;" title="Zoho bill ${billNo}">
             <span style="font-size:10px;font-weight:700;color:#047857;background:#d1fae5;padding:2px 8px;border-radius:4px;">Zoho ${billNo || '✓'}</span>
+            <button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:10px;margin-top:4px;" onclick="${syncUtrFn}">Sync UTR</button>
         </div>`;
     }
     if (st === 'failed') {
@@ -165,8 +171,52 @@ async function pushZohoOverheadBill(paymentId, forceRetry) {
     }
 }
 
+async function syncZohoUtrFromShipping(paymentId) {
+    if (!paymentId) return;
+    try {
+        const res = await fetch(
+            `${CONFIG.API_URL}/api/zoho/bills/shipping-payment/${paymentId}/sync-utr`,
+            { method: 'POST', headers: ovpAuthHeaders() }
+        );
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            alert(body.detail || 'Could not sync UTR from Zoho.');
+            return;
+        }
+        await fetchFinanceStatus();
+        const utrs = (body.utr_values || []).join(', ') || '—';
+        alert(body.updated ? `UTR updated: ${utrs}` : (body.message || 'No new UTR in Zoho.'));
+    } catch (e) {
+        console.error(e);
+        alert('Network error while syncing UTR from Zoho.');
+    }
+}
+
+async function syncZohoUtrFromOverhead(paymentId) {
+    if (!paymentId) return;
+    try {
+        const res = await fetch(
+            `${CONFIG.API_URL}/api/zoho/bills/overhead-payment/${paymentId}/sync-utr`,
+            { method: 'POST', headers: ovpAuthHeaders() }
+        );
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            alert(body.detail || 'Could not sync UTR from Zoho.');
+            return;
+        }
+        await fetchOverheadPayments();
+        const utrs = (body.utr_values || []).join(', ') || '—';
+        alert(body.updated ? `UTR updated: ${utrs}` : (body.message || 'No new UTR in Zoho.'));
+    } catch (e) {
+        console.error(e);
+        alert('Network error while syncing UTR from Zoho.');
+    }
+}
+
 window.pushZohoShippingBill = pushZohoShippingBill;
 window.pushZohoOverheadBill = pushZohoOverheadBill;
+window.syncZohoUtrFromShipping = syncZohoUtrFromShipping;
+window.syncZohoUtrFromOverhead = syncZohoUtrFromOverhead;
 
 async function loadOverheadSection() {
     try {
@@ -407,6 +457,7 @@ function updateOverheadFinancialSummary() {
     // Final shipping-line cost includes overheads marked "add to shipping line".
     const finalLineCost = (baseShippingLineTotal || 0) + overheadAddToLineTotal;
     if (finalEl) finalEl.textContent = `₹${Math.round(finalLineCost).toLocaleString()}`;
+    renderPayableBillBreakdown();
 }
 
 function openBookOverheadModal(id, overheadName, payeeName, amount) {
@@ -568,9 +619,7 @@ async function fetchEnquiryDetails() {
                     const vendorEl = document.getElementById('display_vendor_total');
                     if (vendorEl) vendorEl.textContent = `₹${Math.round(vendorTotal).toLocaleString()}`;
 
-                    // Pre-fill payment amount with the final quote amount (overheads excluded).
-                    const payAmtEl = document.getElementById('quick_pay_amount');
-                    if (payAmtEl && !payAmtEl.value) payAmtEl.value = Math.round(shippingLineTotal);
+                    renderPayableBillBreakdown();
                 }
             }
         }
@@ -664,6 +713,122 @@ function calcChargeInrFromRaw(ch) {
     const curr = String(ch.currency || 'INR').toUpperCase();
     const tot = qty * rate;
     return curr !== 'INR' ? tot * ex : tot;
+}
+
+function chargeLineInr(ch) {
+    if (ch.final_inr_amount != null && !Number.isNaN(Number(ch.final_inr_amount))) {
+        return Number(ch.final_inr_amount);
+    }
+    return calcChargeInrFromRaw(ch);
+}
+
+function formatBillInr(value, { decimals = 0, forceSign = false } = {}) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    const rounded = decimals > 0 ? n.toFixed(decimals) : String(Math.round(n));
+    const parts = rounded.split('.');
+    parts[0] = Number(parts[0]).toLocaleString('en-IN');
+    const formatted = parts.length > 1 ? `${parts[0]}.${parts[1]}` : parts[0];
+    const prefix = forceSign && n > 0 ? '+' : '';
+    return `₹${prefix}${formatted}`;
+}
+
+/** Quote line charges + overheads on line → net payable and balance (from recorded payments). */
+function computePayableBreakdown(containers) {
+    const byDesc = new Map();
+
+    (containers || []).forEach((c) => {
+        (c.charges || []).forEach((ch) => {
+            if (ch.account_type !== 'On Your Account') return;
+            const label = String(ch.charge_description || 'Charge').trim() || 'Charge';
+            const key = label.toLowerCase();
+            const inr = chargeLineInr(ch);
+            byDesc.set(key, { label, amount: (byDesc.get(key)?.amount || 0) + inr });
+        });
+    });
+
+    let lineRows = Array.from(byDesc.values())
+        .filter((r) => r.amount !== 0)
+        .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+
+    if (!lineRows.length && (baseShippingLineTotal || 0) > 0) {
+        lineRows = [{ label: 'Shipping line charges', amount: baseShippingLineTotal }];
+    }
+
+    const overheadLine = overheadAddToLineTotal || 0;
+    const netPayable = Math.max(0, (baseShippingLineTotal || 0) + overheadLine);
+    const recorded = recordedShippingPaymentsTotal || 0;
+    const balanceDue = Math.max(0, netPayable - recorded);
+
+    return { lineRows, overheadLine, netPayable, recorded, balanceDue };
+}
+
+function renderPayableBillBreakdown() {
+    const wrap = document.getElementById('payableBillBreakdownWrap');
+    const body = document.getElementById('payableBillBreakdownBody');
+    const badge = document.getElementById('payableBillBreakdownBadge');
+    if (!wrap || !body) return;
+
+    const model = computePayableBreakdown(financeQuoteContainers);
+    if (model.netPayable <= 0 && !model.lineRows.length) {
+        wrap.hidden = true;
+        return;
+    }
+    wrap.hidden = false;
+
+    if (badge) {
+        const isFinal = financeHasShippingBill;
+        badge.textContent = isFinal ? 'Final quote' : 'From quote';
+        badge.classList.toggle('bill-breakdown__badge--final', isFinal);
+    }
+
+    const chargeRows = model.lineRows.map((row) => `
+        <div class="bill-breakdown__row">
+            <div class="bill-breakdown__label">${financeEscapeHtml(row.label)}</div>
+            <div class="bill-breakdown__amount">${formatBillInr(row.amount)}</div>
+        </div>`).join('');
+
+    const overheadRow = model.overheadLine > 0
+        ? `
+        <div class="bill-breakdown__row">
+            <div>
+                <div class="bill-breakdown__label">Overheads on line</div>
+                <span class="bill-breakdown__hint">Add to shipping line cost</span>
+            </div>
+            <div class="bill-breakdown__amount">${formatBillInr(model.overheadLine, { forceSign: true })}</div>
+        </div>`
+        : '';
+
+    const recordedRow = model.recorded > 0
+        ? `
+        <div class="bill-breakdown__row">
+            <div class="bill-breakdown__label">Recorded payments</div>
+            <div class="bill-breakdown__amount bill-breakdown__amount--deduct">− ${formatBillInr(model.recorded)}</div>
+        </div>`
+        : '';
+
+    body.innerHTML = `
+        ${chargeRows}
+        ${overheadRow}
+        <hr class="bill-breakdown__divider" aria-hidden="true">
+        <div class="bill-breakdown__row bill-breakdown__net">
+            <div class="bill-breakdown__label"><em>Net payable amount</em></div>
+            <div class="bill-breakdown__amount">${formatBillInr(model.netPayable)}</div>
+        </div>
+        ${recordedRow}
+        <div class="bill-breakdown__row bill-breakdown__advance">
+            <div>
+                <div class="bill-breakdown__label">${model.recorded > 0 ? 'Balance due' : 'Amount to record'}</div>
+                ${model.recorded > 0 ? '<span class="bill-breakdown__hint">After recorded payments</span>' : '<span class="bill-breakdown__hint">Main line payment</span>'}
+            </div>
+            <div class="bill-breakdown__amount">${formatBillInr(model.balanceDue)}</div>
+        </div>`;
+
+    const payAmtEl = document.getElementById('quick_pay_amount');
+    const payTypeEl = document.getElementById('quick_pay_type');
+    if (payAmtEl && payTypeEl && payTypeEl.value === 'Main' && !String(payAmtEl.value || '').trim()) {
+        payAmtEl.value = Math.round(model.balanceDue > 0 ? model.balanceDue : model.netPayable);
+    }
 }
 
 function renderOverheadItemsPreview(rows) {
@@ -785,6 +950,12 @@ async function fetchUploadedDocuments() {
 
         documents = dedupeFinanceDocuments(documents);
 
+        financeHasShippingBill = documents.some((doc) => {
+            const norm = String(doc.document_type || '').toLowerCase().replace(/[\s_-]/g, '');
+            return norm === 'shippingbill' || norm === 'shippinginvoice';
+        });
+        renderPayableBillBreakdown();
+
         if (documents.length === 0) {
             setMessage('No documents uploaded yet.');
             return;
@@ -864,6 +1035,8 @@ function populatePaymentsTable(payments) {
     if (!payments || payments.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" style="padding: 24px; text-align: center; color: var(--text-tertiary);">No payments recorded yet.</td></tr>';
         totalEl.textContent = '₹0.00';
+        recordedShippingPaymentsTotal = 0;
+        renderPayableBillBreakdown();
         return;
     }
 
@@ -890,6 +1063,8 @@ function populatePaymentsTable(payments) {
     });
 
     totalEl.textContent = `₹${total.toLocaleString()}`;
+    recordedShippingPaymentsTotal = total;
+    renderPayableBillBreakdown();
 }
 
 /**
@@ -915,6 +1090,12 @@ function toggleDescription() {
 function toggleQuickDesc() {
     const type = document.getElementById('quick_pay_type').value;
     document.getElementById('quick_desc_group').style.display = type === 'Additional' ? 'block' : 'none';
+    if (type === 'Main') {
+        const model = computePayableBreakdown(financeQuoteContainers);
+        const payAmtEl = document.getElementById('quick_pay_amount');
+        const suggested = model.balanceDue > 0 ? model.balanceDue : model.netPayable;
+        if (payAmtEl && suggested > 0) payAmtEl.value = Math.round(suggested);
+    }
 }
 
 async function submitQuickPayment() {

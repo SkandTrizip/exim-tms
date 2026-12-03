@@ -72,11 +72,13 @@ _column_migrations = [
     ("shipping_payments", "zoho_sync_status", "VARCHAR"),
     ("shipping_payments", "zoho_sync_error", "VARCHAR"),
     ("shipping_payments", "zoho_synced_at", "TIMESTAMP"),
+    ("shipping_payments", "zoho_utr_synced_at", "TIMESTAMP"),
     ("overhead_payments", "zoho_bill_id", "VARCHAR"),
     ("overhead_payments", "zoho_bill_number", "VARCHAR"),
     ("overhead_payments", "zoho_sync_status", "VARCHAR"),
     ("overhead_payments", "zoho_sync_error", "VARCHAR"),
     ("overhead_payments", "zoho_synced_at", "TIMESTAMP"),
+    ("overhead_payments", "zoho_utr_synced_at", "TIMESTAMP"),
     ("payees", "zoho_vendor_id", "VARCHAR"),
 ]
 with engine.connect() as _conn:
@@ -145,10 +147,17 @@ with engine.connect() as _conn:
 app = FastAPI(
     title="Exim TMS API",
     description="Backend API for Exim Transport Management System",
-    version="1.0.0"
+    version="1.0.0",
 )
 
 logger.info("Starting Exim TMS API Application...")
+
+
+@app.on_event("startup")
+def _start_zoho_utr_poll():
+    from backend.services.zoho_utr_poll import start_zoho_utr_poll_thread
+
+    start_zoho_utr_poll_thread()
 
 # --- Request/Response logging (targeted + safe) ---
 def _truncate_bytes(data: bytes, limit: int = 4096) -> bytes:

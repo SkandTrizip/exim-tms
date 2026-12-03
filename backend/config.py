@@ -52,6 +52,11 @@ ZOHO_AUTO_BOOK_BILLS = (os.getenv("ZOHO_AUTO_BOOK_BILLS") or "").strip().lower()
     "true",
     "yes",
 )
+_zoho_utr_poll = (os.getenv("ZOHO_UTR_POLL_INTERVAL_MINUTES") or "").strip()
+try:
+    ZOHO_UTR_POLL_INTERVAL_MINUTES = max(0, int(_zoho_utr_poll)) if _zoho_utr_poll else 0
+except ValueError:
+    ZOHO_UTR_POLL_INTERVAL_MINUTES = 0
 
 # POSTGRES_USER = os.getenv("POSTGRES_USER", "postgres")
 # POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "Skand0822%40")

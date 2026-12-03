@@ -5,6 +5,10 @@ from backend.services.zoho_bill_sync_service import (
     sync_overhead_payment_bill,
     sync_shipping_payment_bill,
 )
+from backend.services.zoho_bill_utr_sync_service import (
+    sync_overhead_payment_utr_from_zoho,
+    sync_shipping_payment_utr_from_zoho,
+)
 from backend.utils.logger import logger
 
 
@@ -24,5 +28,37 @@ def push_overhead_payment_bill_async(payment_id: int) -> None:
         sync_overhead_payment_bill(db, payment_id)
     except Exception:
         logger.exception("Background Zoho bill failed for overhead_payment id=%s", payment_id)
+    finally:
+        db.close()
+
+
+def sync_shipping_payment_utr_async(payment_id: int) -> None:
+    db = SessionLocal()
+    try:
+        sync_shipping_payment_utr_from_zoho(db, payment_id)
+    except Exception:
+        logger.exception("Background Zoho UTR sync failed shipping_payment id=%s", payment_id)
+    finally:
+        db.close()
+
+
+def sync_overhead_payment_utr_async(payment_id: int) -> None:
+    db = SessionLocal()
+    try:
+        sync_overhead_payment_utr_from_zoho(db, payment_id)
+    except Exception:
+        logger.exception("Background Zoho UTR sync failed overhead_payment id=%s", payment_id)
+    finally:
+        db.close()
+
+
+def sync_all_zoho_utrs_async() -> None:
+    db = SessionLocal()
+    try:
+        from backend.services.zoho_bill_utr_sync_service import sync_all_zoho_bill_utrs
+
+        sync_all_zoho_bill_utrs(db)
+    except Exception:
+        logger.exception("Background Zoho UTR bulk sync failed")
     finally:
         db.close()

@@ -21,6 +21,7 @@ class ShippingPayment(Base):
     zoho_sync_status = Column(String, nullable=True)  # pending | synced | failed
     zoho_sync_error = Column(String, nullable=True)
     zoho_synced_at = Column(DateTime, nullable=True)
+    zoho_utr_synced_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
 
@@ -63,5 +64,6 @@ class OverheadPayment(Base):
     zoho_sync_status = Column(String, nullable=True)
     zoho_sync_error = Column(String, nullable=True)
     zoho_synced_at = Column(DateTime, nullable=True)
+    zoho_utr_synced_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     modified_at = Column(DateTime, onupdate=datetime.datetime.utcnow)

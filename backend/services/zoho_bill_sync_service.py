@@ -11,6 +11,7 @@ from backend.models.enquiry import Enquiry
 from backend.models.finance import OverheadPayment, ShippingPayment
 from backend.models.payee import Payee
 from backend.models.quote import Quote
+from backend.models.shipment_status import ShipmentStatus
 from backend.services import zoho_books_client
 from backend.services.enquiry_economics_service import overhead_amount_inr
 from backend.services.zoho_token_service import zoho_is_configured
@@ -61,12 +62,7 @@ def _resolve_vendor_id_for_overhead(db: Session, row: OverheadPayment) -> Tuple[
 
 
 def _resolve_vendor_id_for_shipping(db: Session, enquiry_id: int) -> Tuple[str, str]:
-    quote = (
-        db.query(Quote)
-        .filter(Quote.enquiry_id == enquiry_id, Quote.status == "accepted")
-        .order_by(Quote.id.desc())
-        .first()
-    )
+    quote = _accepted_quote(db, enquiry_id)
     line_name = (quote.shipping_line if quote else None) or "Shipping Line"
     contact_id = zoho_books_client.search_vendor_contact_id(line_name)
     if not contact_id:
@@ -80,6 +76,94 @@ def _resolve_vendor_id_for_shipping(db: Session, enquiry_id: int) -> Tuple[str, 
 def _enquiry_ref(db: Session, enquiry_id: int) -> str:
     enq = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
     return (enq.enquiry_number if enq else None) or f"Job-{enquiry_id}"
+
+
+def _accepted_quote(db: Session, enquiry_id: int) -> Optional[Quote]:
+    return (
+        db.query(Quote)
+        .filter(Quote.enquiry_id == enquiry_id, Quote.status == "accepted")
+        .order_by(Quote.id.desc())
+        .first()
+    )
+
+
+def format_shipping_line_zoho_bill_notes(
+    *,
+    bl_number: Optional[str] = None,
+    vessel: Optional[str] = None,
+    voyage: Optional[str] = None,
+    pol: Optional[str] = None,
+    pod: Optional[str] = None,
+) -> str:
+    """Notes format for Zoho shipping-line bills (finance / accounts)."""
+    segments: list[str] = []
+    bl = (bl_number or "").strip()
+    if bl:
+        segments.append(f"B/L No:-{bl}")
+
+    vessel_s = (vessel or "").strip()
+    voyage_s = (voyage or "").strip()
+    if vessel_s or voyage_s:
+        if vessel_s and voyage_s:
+            vv = f"{vessel_s} Voy- {voyage_s}"
+        else:
+            vv = vessel_s or voyage_s
+        segments.append(f"Vessel/Voyage-{vv}")
+
+    pol_s = (pol or "").strip()
+    if pol_s:
+        segments.append(f"POL-{pol_s}")
+
+    pod_s = (pod or "").strip()
+    if not segments and not pod_s:
+        return ""
+    text = ", ".join(segments)
+    if pod_s:
+        text = f"{text},  POD-{pod_s}" if text else f"POD-{pod_s}"
+    return text[:1000]
+
+
+def _shipping_line_bill_notes(db: Session, enquiry_id: int, *, fallback_job_no: str, vendor_name: str) -> str:
+    enq = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
+    status = (
+        db.query(ShipmentStatus).filter(ShipmentStatus.enquiry_id == enquiry_id).first()
+    )
+    quote = _accepted_quote(db, enquiry_id)
+
+    bl_number = (status.master_number if status else None) or None
+    vessel = (
+        (status.vessel if status else None)
+        or (enq.vessel if enq else None)
+        or None
+    )
+    voyage = (
+        (status.voyage if status else None)
+        or (enq.voyage_no if enq else None)
+        or None
+    )
+    pol = (
+        (status.port_of_origin if status else None)
+        or (quote.port_of_loading if quote else None)
+        or (enq.preferred_origin_port if enq else None)
+        or (enq.origin if enq else None)
+    )
+    pod = (
+        (status.final_destination if status else None)
+        or (quote.port_of_discharge if quote else None)
+        or (enq.preferred_destination_port if enq else None)
+        or (enq.destination if enq else None)
+    )
+
+    formatted = format_shipping_line_zoho_bill_notes(
+        bl_number=bl_number,
+        vessel=vessel,
+        voyage=voyage,
+        pol=pol,
+        pod=pod,
+    )
+    if formatted:
+        return formatted
+    return f"Atlas TMS · {fallback_job_no} · Vendor: {vendor_name}"[:1000]
 
 
 def sync_shipping_payment_bill(db: Session, payment_id: int, *, force: bool = False) -> ShippingPayment:
@@ -108,7 +192,9 @@ def sync_shipping_payment_bill(db: Session, payment_id: int, *, force: bool = Fa
             "quantity": 1,
         }
     ]
-    notes = f"Atlas TMS shipping payment id={row.id} · {job_no} · Vendor: {vendor_name}"
+    notes = _shipping_line_bill_notes(
+        db, row.enquiry_id, fallback_job_no=job_no, vendor_name=vendor_name
+    )
 
     try:
         resp = zoho_books_client.create_bill(

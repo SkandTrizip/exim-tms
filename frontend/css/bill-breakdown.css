@@ -1,0 +1,166 @@
+/* Payables — shipping line bill breakdown (Finance) */
+
+.bill-breakdown {
+    border: 1px solid #dde3ea;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 20px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+.bill-breakdown[hidden] {
+    display: none !important;
+}
+
+.bill-breakdown__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--navy-800, #132039);
+    color: #fff;
+}
+
+.bill-breakdown__title {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.bill-breakdown__badge {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.92);
+    background: transparent;
+}
+
+.bill-breakdown__badge--final {
+    border-color: #6ee7b7;
+    color: #d1fae5;
+}
+
+.bill-breakdown__panel {
+    padding: 4px 0 0;
+}
+
+.bill-breakdown__row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 18px;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.bill-breakdown__row:last-child {
+    border-bottom: none;
+}
+
+.bill-breakdown__label {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #64748b;
+    line-height: 1.35;
+}
+
+.bill-breakdown__label em {
+    font-style: italic;
+    font-weight: 800;
+}
+
+.bill-breakdown__hint {
+    display: block;
+    margin-top: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.bill-breakdown__hint--sub {
+    text-transform: none;
+    font-weight: 500;
+    color: #9ca3af;
+}
+
+.bill-breakdown__amount {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--navy-900, #0f172a);
+    white-space: nowrap;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.bill-breakdown__amount--deduct {
+    color: #dc2626;
+}
+
+.bill-breakdown__amount small {
+    display: block;
+    font-size: 9px;
+    font-weight: 600;
+    color: #94a3b8;
+    margin-top: 4px;
+    letter-spacing: 0.04em;
+}
+
+.bill-breakdown__divider {
+    margin: 0 18px;
+    border: none;
+    border-top: 1px dashed #cbd5e1;
+}
+
+.bill-breakdown__net {
+    background: #f0f6fc;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.bill-breakdown__net .bill-breakdown__label {
+    color: #0f172a;
+    font-style: italic;
+}
+
+.bill-breakdown__net .bill-breakdown__amount {
+    font-size: 15px;
+}
+
+.bill-breakdown__advance .bill-breakdown__label,
+.bill-breakdown__advance .bill-breakdown__hint {
+    color: #2563eb;
+}
+
+.bill-breakdown__advance .bill-breakdown__amount {
+    color: #2563eb;
+    font-size: 20px;
+    font-weight: 800;
+}
+
+@media (max-width: 480px) {
+    .bill-breakdown__row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+
+    .bill-breakdown__amount {
+        text-align: left;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bill-breakdown {
+        box-shadow: none;
+    }
+}

@@ -124,3 +124,11 @@ def create_bill(
     if notes:
         body["notes"] = notes[:1000]
     return books_request("POST", "bills", json_body=body)
+
+
+def get_bill_payments(bill_id: str) -> Dict[str, Any]:
+    """List payments applied to a vendor bill (OAuth: ZohoBooks.bills.READ)."""
+    bid = (bill_id or "").strip()
+    if not bid:
+        raise ZohoBooksError("bill_id is required")
+    return books_request("GET", f"bills/{bid}/payments")

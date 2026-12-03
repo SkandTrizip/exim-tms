@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/action-modal.css">
     <link rel="stylesheet" href="css/modal.css">
+    <link rel="stylesheet" href="css/bill-breakdown.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script>
         (function () {
@@ -164,6 +165,16 @@
                                 </summary>
                                 <div id="shippingLineItemsPreview" style="margin-top: 12px;"></div>
                             </details>
+
+                            <div class="bill-breakdown" id="payableBillBreakdownWrap" hidden
+                                aria-labelledby="payableBillBreakdownTitle">
+                                <div class="bill-breakdown__header">
+                                    <span class="bill-breakdown__title" id="payableBillBreakdownTitle">Bill Breakdown</span>
+                                    <span class="bill-breakdown__badge" id="payableBillBreakdownBadge">Estimated</span>
+                                </div>
+                                <div class="bill-breakdown__panel" id="payableBillBreakdownBody" role="region"
+                                    aria-label="Payable amount breakdown"></div>
+                            </div>
 
                             <!-- Quick Entry Form -->
                             <div class="quick-entry-form"
