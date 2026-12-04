@@ -20,7 +20,7 @@ import io
 import datetime
 import os
 from backend.utils.logger import logger
-from backend.utils.hsn_sac import resolve_hsn_sac
+from backend.utils.hsn_sac import igst_percent_for_charge, resolve_hsn_sac
 from backend.utils.invoice_payment import is_payment_received
 from backend.utils.invoice_bank import normalize_bank_account_key, pdf_bank_section_html
 from backend.utils.pdf_text import pdf_paragraph_markup
@@ -796,34 +796,13 @@ def generate_invoice_pdf(
                 ):
                     continue
 
-                desc_lower = (charge.charge_description or "").lower()
-
                 sac_code = resolve_hsn_sac(
                     charge.charge_description,
                     getattr(charge, "hsn_sac", None),
                 )
-                if not gst_applicable:
-                    gst_pct = 0.0
-                elif "air freight" in desc_lower:
-                    gst_pct = 18.0
-                elif "ocean freight" in desc_lower or "freight" in desc_lower:
-                    gst_pct = 5.0
-                # One-off: LLP/OFE/26/11/00012 — Suez canal transit at 5% (not global)
-                elif (
-                    (enquiry.enquiry_number or "") == "LLP/OFE/26/11/00012"
-                    and "suez" in desc_lower
-                ):
-                    gst_pct = 5.0
-                elif "bl fee" in desc_lower or "bl charge" in desc_lower:
-                    gst_pct = 18.0
-                elif "origin thc" in desc_lower or "origin terminal" in desc_lower:
-                    gst_pct = 18.0
-                elif "seal charge" in desc_lower or "seal fee" in desc_lower:
-                    gst_pct = 18.0
-                elif "facilitation" in desc_lower:
-                    gst_pct = 18.0
-                else:
-                    gst_pct = 18.0
+                gst_pct = igst_percent_for_charge(
+                    charge.charge_description, gst_applicable=gst_applicable
+                )
 
                 qty = charge.quantity
                 unit_val = f"{qty:.2f}"
@@ -887,32 +866,10 @@ def generate_invoice_pdf(
         for add_doc in additional_docs:
             metadata = add_doc.metadata_info or {}
             desc_val = metadata.get("charge_details", "Additional Charge")
-            desc_lower = desc_val.lower()
-            
+
             # Determine SAC and GST
             sac_code = metadata.get("hsn_sac", "996511")
-            if not gst_applicable:
-                gst_pct = 0.0
-            elif "air freight" in desc_lower:
-                gst_pct = 18.0
-            elif "ocean freight" in desc_lower or "freight" in desc_lower:
-                gst_pct = 5.0
-            # One-off: LLP/OFE/26/11/00012 — Suez canal transit at 5% (not global)
-            elif (
-                (enquiry.enquiry_number or "") == "LLP/OFE/26/11/00012"
-                and "suez" in desc_lower
-            ):
-                gst_pct = 5.0
-            elif "bl fee" in desc_lower or "bl charge" in desc_lower:
-                gst_pct = 18.0
-            elif "origin thc" in desc_lower or "origin terminal" in desc_lower:
-                gst_pct = 18.0
-            elif "seal charge" in desc_lower or "seal fee" in desc_lower:
-                gst_pct = 18.0
-            elif "facilitation" in desc_lower:
-                gst_pct = 18.0
-            else:
-                gst_pct = 18.0
+            gst_pct = igst_percent_for_charge(desc_val, gst_applicable=gst_applicable)
 
             try:
                 curr_amt = float(metadata.get("amount", 0))
