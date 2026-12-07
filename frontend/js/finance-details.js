@@ -36,6 +36,18 @@ let oceanFreightLineRoe = null;
 let oceanFreightClientRoe = null;
 let financeHasShippingBill = false;
 let recordedShippingPaymentsTotal = 0;
+/** Fallback when shipping line master has no TDS row or name mismatch. */
+const DEFAULT_VENDOR_TDS_PERCENT = 2;
+let financeVendorTdsApplicable = true;
+let financeVendorTdsPercent = DEFAULT_VENDOR_TDS_PERCENT;
+
+function chargeIgstPercent(description) {
+    if (typeof payableGstPercentForCharge === 'function') {
+        return payableGstPercentForCharge(description);
+    }
+    const d = String(description || '').toLowerCase();
+    return d.includes('ocean freight') ? 5 : 18;
+}
 
 function overheadConversionRoe(row) {
     if (row.applied_roe != null && Number(row.applied_roe) > 0) {
@@ -549,6 +561,32 @@ function findOceanFreightRoes(containers) {
     return { lineRoe, clientRoe };
 }
 
+async function loadShippingLineTdsConfig(shippingLineName) {
+    financeVendorTdsApplicable = true;
+    financeVendorTdsPercent = DEFAULT_VENDOR_TDS_PERCENT;
+    const name = String(shippingLineName || '').trim();
+    if (!name) return;
+    try {
+        const res = await fetch(`${CONFIG.API_URL}/api/shipping-lines/`);
+        if (!res.ok) return;
+        const lines = await res.json();
+        const norm = name.toLowerCase();
+        const match = lines.find(
+            (row) => String(row.shipping_line_name || '').trim().toLowerCase() === norm
+        );
+        if (!match) return;
+        if (match.tds_percent == null) {
+            financeVendorTdsApplicable = false;
+            financeVendorTdsPercent = 0;
+        } else {
+            financeVendorTdsApplicable = true;
+            financeVendorTdsPercent = Number(match.tds_percent) || DEFAULT_VENDOR_TDS_PERCENT;
+        }
+    } catch (e) {
+        console.warn('Could not load shipping line TDS setting', e);
+    }
+}
+
 function computeQuoteTotalsInr(containers) {
     let shippingLineTotal = 0;
     let vendorTotal = 0;
@@ -581,7 +619,9 @@ async function fetchEnquiryDetails() {
                 const quotes = await quoteRes.json();
                 const accepted = quotes.find(q => q.status === 'accepted') || quotes[0];
                 if (accepted) {
-                    document.getElementById('display_shipping_line').textContent = accepted.shipping_line || '---';
+                    const lineName = accepted.shipping_line || '---';
+                    document.getElementById('display_shipping_line').textContent = lineName;
+                    await loadShippingLineTdsConfig(accepted.shipping_line);
 
                     // Use the post-SI final quote amount when available; otherwise
                     // fall back to the accepted (initial) quote.
@@ -733,9 +773,10 @@ function formatBillInr(value, { decimals = 0, forceSign = false } = {}) {
     return `₹${prefix}${formatted}`;
 }
 
-/** Quote line charges + overheads on line → net payable and balance (from recorded payments). */
+/** Quote line charges + overheads → taxable, IGST, TDS, net payable, balance due. */
 function computePayableBreakdown(containers) {
     const byDesc = new Map();
+    let igstTotal = 0;
 
     (containers || []).forEach((c) => {
         (c.charges || []).forEach((ch) => {
@@ -743,7 +784,13 @@ function computePayableBreakdown(containers) {
             const label = String(ch.charge_description || 'Charge').trim() || 'Charge';
             const key = label.toLowerCase();
             const inr = chargeLineInr(ch);
-            byDesc.set(key, { label, amount: (byDesc.get(key)?.amount || 0) + inr });
+            const pct = chargeIgstPercent(label);
+            igstTotal += inr * (pct / 100);
+            byDesc.set(key, {
+                label,
+                amount: (byDesc.get(key)?.amount || 0) + inr,
+                igstPct: pct,
+            });
         });
     });
 
@@ -751,16 +798,41 @@ function computePayableBreakdown(containers) {
         .filter((r) => r.amount !== 0)
         .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
 
-    if (!lineRows.length && (baseShippingLineTotal || 0) > 0) {
-        lineRows = [{ label: 'Shipping line charges', amount: baseShippingLineTotal }];
+    const overheadLine = overheadAddToLineTotal || 0;
+    if (overheadLine > 0) {
+        igstTotal += overheadLine * (chargeIgstPercent('Overheads on line') / 100);
     }
 
-    const overheadLine = overheadAddToLineTotal || 0;
-    const netPayable = Math.max(0, (baseShippingLineTotal || 0) + overheadLine);
+    if (!lineRows.length && (baseShippingLineTotal || 0) > 0) {
+        const amt = baseShippingLineTotal;
+        lineRows = [{ label: 'Shipping line charges', amount: amt, igstPct: 18 }];
+        igstTotal = amt * 0.18;
+    }
+
+    const taxableBase = lineRows.reduce((s, r) => s + r.amount, 0) + overheadLine;
+    const igst = Math.round(igstTotal);
+    const grossBill = taxableBase + igst;
+    const tdsPercent = financeVendorTdsApplicable ? financeVendorTdsPercent : 0;
+    const tdsAmount = financeVendorTdsApplicable
+        ? Math.round(taxableBase * (tdsPercent / 100))
+        : 0;
+    const netPayable = Math.max(0, grossBill - tdsAmount);
     const recorded = recordedShippingPaymentsTotal || 0;
     const balanceDue = Math.max(0, netPayable - recorded);
 
-    return { lineRows, overheadLine, netPayable, recorded, balanceDue };
+    return {
+        lineRows,
+        overheadLine,
+        taxableBase,
+        igst,
+        grossBill,
+        tdsApplicable: financeVendorTdsApplicable,
+        tdsPercent,
+        tdsAmount,
+        netPayable,
+        recorded,
+        balanceDue,
+    };
 }
 
 function renderPayableBillBreakdown() {
@@ -782,11 +854,17 @@ function renderPayableBillBreakdown() {
         badge.classList.toggle('bill-breakdown__badge--final', isFinal);
     }
 
-    const chargeRows = model.lineRows.map((row) => `
+    const chargeRows = model.lineRows.map((row) => {
+        const pct = row.igstPct != null ? row.igstPct : chargeIgstPercent(row.label);
+        return `
         <div class="bill-breakdown__row">
-            <div class="bill-breakdown__label">${financeEscapeHtml(row.label)}</div>
+            <div>
+                <div class="bill-breakdown__label">${financeEscapeHtml(row.label)}</div>
+                <span class="bill-breakdown__hint bill-breakdown__hint--sub">Taxable · IGST ${pct}%</span>
+            </div>
             <div class="bill-breakdown__amount">${formatBillInr(row.amount)}</div>
-        </div>`).join('');
+        </div>`;
+    }).join('');
 
     const overheadRow = model.overheadLine > 0
         ? `
@@ -807,9 +885,41 @@ function renderPayableBillBreakdown() {
         </div>`
         : '';
 
+    const taxRows = model.taxableBase > 0
+        ? `
+        <hr class="bill-breakdown__divider" aria-hidden="true">
+        <div class="bill-breakdown__row bill-breakdown__subtotal">
+            <div class="bill-breakdown__label">Taxable amount</div>
+            <div class="bill-breakdown__amount">${formatBillInr(model.taxableBase)}</div>
+        </div>
+        <div class="bill-breakdown__row">
+            <div>
+                <div class="bill-breakdown__label">IGST</div>
+                <span class="bill-breakdown__hint bill-breakdown__hint--sub">Ocean freight 5% · other lines 18%</span>
+            </div>
+            <div class="bill-breakdown__amount">${formatBillInr(model.igst, { forceSign: true })}</div>
+        </div>
+        ${model.tdsApplicable
+            ? `<div class="bill-breakdown__row">
+            <div>
+                <div class="bill-breakdown__label">TDS</div>
+                <span class="bill-breakdown__hint">${model.tdsPercent}% on taxable · from shipping line master</span>
+            </div>
+            <div class="bill-breakdown__amount bill-breakdown__amount--deduct">− ${formatBillInr(model.tdsAmount)}</div>
+        </div>`
+            : `<div class="bill-breakdown__row">
+            <div>
+                <div class="bill-breakdown__label">TDS</div>
+                <span class="bill-breakdown__hint">Not applicable · shipping line master</span>
+            </div>
+            <div class="bill-breakdown__amount" style="color:var(--text-tertiary);font-weight:600;">—</div>
+        </div>`}`
+        : '';
+
     body.innerHTML = `
         ${chargeRows}
         ${overheadRow}
+        ${taxRows}
         <hr class="bill-breakdown__divider" aria-hidden="true">
         <div class="bill-breakdown__row bill-breakdown__net">
             <div class="bill-breakdown__label"><em>Net payable amount</em></div>
@@ -1033,7 +1143,7 @@ function populatePaymentsTable(payments) {
     if (!tbody) return;
 
     if (!payments || payments.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="padding: 24px; text-align: center; color: var(--text-tertiary);">No payments recorded yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="padding: 24px; text-align: center; color: var(--text-tertiary);">No payments recorded yet.</td></tr>';
         totalEl.textContent = '₹0.00';
         recordedShippingPaymentsTotal = 0;
         renderPayableBillBreakdown();
@@ -1053,6 +1163,7 @@ function populatePaymentsTable(payments) {
                     ${p.payment_type}
                 </span>
             </td>
+            <td style="padding: 12px; font-family: monospace; font-size: 12px; color: var(--navy-700);">${financeEscapeHtml(p.vendor_bill_number || '—')}</td>
             <td style="padding: 12px; color: var(--navy-700);">${p.description || 'Main Payment'}</td>
             <td style="padding: 12px; font-family: monospace; font-weight: 600;">${formatUtrNumbers(p.utr_number)}</td>
             <td style="padding: 12px;">${formatPaymentDates(p.payment_date)}</td>
@@ -1104,6 +1215,8 @@ async function submitQuickPayment() {
     const amount = parseFloat(document.getElementById('quick_pay_amount').value);
     const date = document.getElementById('quick_pay_date').value;
     const utr = document.getElementById('quick_pay_utr').value;
+    const billNoEl = document.getElementById('quick_pay_bill_no');
+    const vendorBillNumber = billNoEl ? String(billNoEl.value || '').trim() : '';
 
     if (isNaN(amount) || amount <= 0 || !date || !utr) {
         alert('Please fill all required details correctly (Amount, Date, UTR)');
@@ -1117,7 +1230,8 @@ async function submitQuickPayment() {
         amount: amount,
         currency: 'INR',
         description: type === 'Main' ? 'Main Shipping Line Payment' : (desc || 'Additional Payment'),
-        payment_type: type
+        payment_type: type,
+        vendor_bill_number: vendorBillNumber || null,
     };
 
     try {
@@ -1133,6 +1247,7 @@ async function submitQuickPayment() {
             document.getElementById('quick_pay_amount').value = '';
             document.getElementById('quick_pay_desc').value = '';
             document.getElementById('quick_pay_utr').value = '';
+            if (billNoEl) billNoEl.value = '';
 
             // Refresh table
             await fetchFinanceStatus();

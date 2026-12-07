@@ -98,6 +98,7 @@ class ShippingPaymentItem(BaseModel):
     currency: Optional[str] = None
     description: Optional[str] = None
     payment_type: Optional[str] = None
+    vendor_bill_number: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:

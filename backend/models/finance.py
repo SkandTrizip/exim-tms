@@ -16,6 +16,7 @@ class ShippingPayment(Base):
     currency = Column(String, default="INR")
     description = Column(String, nullable=True)
     payment_type = Column(String, default="Main") # "Main" or "Additional"
+    vendor_bill_number = Column(String, nullable=True)  # shipping line / vendor invoice no.
     zoho_bill_id = Column(String, nullable=True, index=True)
     zoho_bill_number = Column(String, nullable=True)
     zoho_sync_status = Column(String, nullable=True)  # pending | synced | failed

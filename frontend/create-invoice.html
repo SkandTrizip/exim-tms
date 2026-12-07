@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/action-modal.css">
     <link rel="stylesheet" href="css/modal.css">
+    <link rel="stylesheet" href="css/create-invoice.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script>
         (function () {
@@ -118,11 +119,41 @@
 
     <main>
         <div class="container">
-            <div class="page-header" style="margin-top: 32px; margin-bottom: 24px;">
-                <h1 style="font-size: 28px; color: var(--navy-800);">
-                    <i class="fas fa-file-invoice" style="color: var(--primary);"></i> Create Logistics Invoice
-                </h1>
-                <p style="color: var(--text-secondary);">Fill in the details to generate your customer invoice</p>
+            <div class="ci-page-header">
+                <div>
+                    <button type="button" class="btn btn-secondary" onclick="goBack()" style="margin-bottom: 12px;">
+                        <i class="fas fa-arrow-left"></i> Back to Finance
+                    </button>
+                    <h1 style="font-size: 28px; color: var(--navy-800); margin: 0 0 8px;">
+                        <i class="fas fa-file-invoice" style="color: var(--primary);"></i> Create Logistics Invoice
+                    </h1>
+                    <p style="color: var(--text-secondary); margin: 0;">Review shipment details, enter IRN &amp; Zoho refs, then record the tax invoice.</p>
+                </div>
+                <span id="invoiceStatusPill" class="ci-status-pill ci-status-pill--pending" role="status">Pending</span>
+            </div>
+
+            <div class="ci-summary-grid" aria-label="Shipment summary">
+                <div class="ci-summary-card">
+                    <label>Customer</label>
+                    <div class="ci-summary-value" id="summaryCustomer">—</div>
+                </div>
+                <div class="ci-summary-card">
+                    <label>Job No</label>
+                    <div class="ci-summary-value" id="summaryJobNo">—</div>
+                </div>
+                <div class="ci-summary-card">
+                    <label>Incoterm</label>
+                    <div class="ci-summary-value" id="summaryIncoterm">—</div>
+                </div>
+                <div class="ci-summary-card">
+                    <label>Vessel / Voyage</label>
+                    <div class="ci-summary-value" id="summaryVessel">—</div>
+                </div>
+            </div>
+            <div class="ci-route-bar" id="summaryRoute" aria-label="Route">
+                <span id="summaryOrigin">—</span>
+                <span class="ci-route-arrow" aria-hidden="true"><i class="fas fa-long-arrow-alt-right"></i></span>
+                <span id="summaryDestination">—</span>
             </div>
 
             <div id="invoiceRatesSourceBanner" hidden
@@ -131,7 +162,7 @@
 
             <div class="invoice-card">
                 <div class="invoice-card-header">
-                    <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Invoice Details</h3>
+                    <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Prefix details (read-only)</h3>
                 </div>
 
                 <div class="invoice-grid">
@@ -174,11 +205,6 @@
                             <div class="field-value" id="eta_val">-</div>
                         </div>
                         <div class="form-row">
-                            <span class="field-label">Place of Supply</span>
-                            <input type="text" class="manual-input" id="place_of_supply"
-                                placeholder="Enter Place of Supply">
-                        </div>
-                        <div class="form-row">
                             <span class="field-label">Shipper Invoice No</span>
                             <div class="field-value" id="shipper_inv_no">-</div>
                         </div>
@@ -199,24 +225,6 @@
                             <div class="field-value" id="customer_invoice_no" title="From Shipper Invoice No. on Upload &amp; Track">---</div>
                         </div>
                         <div class="form-row">
-                            <span class="field-label">Invoice Number</span>
-                            <input type="text" class="manual-input" id="invoice_number"
-                                placeholder="Auto-generated on save" readonly
-                                title="Next number in LPE/YY-YY/NNNNNN series; assigned when you save">
-                        </div>
-                        <div class="form-row">
-                            <span class="field-label">IRN</span>
-                            <input type="text" class="manual-input" id="irn_val" placeholder="Enter IRN">
-                        </div>
-                        <div class="form-row">
-                            <span class="field-label">Invoice Date</span>
-                            <input type="date" class="manual-input" id="invoice_date">
-                        </div>
-                        <div class="form-row">
-                            <span class="field-label">Payment Due Date</span>
-                            <input type="date" class="manual-input" id="payment_due_date">
-                        </div>
-                        <div class="form-row">
                             <span class="field-label">Job No</span>
                             <div class="field-value job-no" id="job_no_val">-</div>
                         </div>
@@ -228,54 +236,127 @@
                             <span class="field-label">Master Number</span>
                             <div class="field-value" id="master_no_val">-</div>
                         </div>
-                        <div id="bookingCancelledInvoiceBanner" role="status" hidden
-                            style="margin-bottom:16px;padding:12px 14px;border-radius:8px;background:#fff1f2;border:1px solid #fecdd3;color:#881337;font-size:13px;">
-                            Booking is cancelled for this shipment. Only <strong>Additional Only</strong> invoices are allowed
-                            (upload the charge in Tracking first).
-                        </div>
-                        <div class="form-row">
-                            <span class="field-label">Invoice Content</span>
-                            <select id="invoice_item_type" class="manual-input">
-                                <option value="all">Complete (Standard + Additional)</option>
-                                <option value="main">Main Only (Freight & Standard Charges)</option>
-                                <option value="additional">Additional Only (Detention/Extra Charges)</option>
-                            </select>
-                        </div>
-                        <div class="form-row" id="invoiceCurrencyModeRow" style="display:none;">
-                            <span class="field-label">Invoice Currency</span>
-                            <select id="invoice_currency_mode" class="manual-input" title="Dual-invoice clients: one tax invoice for INR quote lines, one for USD quote lines">
-                                <option value="inr">INR invoice — INR charge lines only</option>
-                                <option value="usd">USD invoice — USD charge lines only</option>
-                            </select>
-                        </div>
-                        <div class="form-row" id="invoiceUsdRoeRow" style="display:none;">
-                            <span class="field-label">USD ROE</span>
-                            <div style="display:flex; gap:8px; align-items:center; flex:1;">
-                                <input type="number" id="invoice_usd_roe" class="manual-input" min="0" step="0.01"
-                                    placeholder="Enter USD→INR rate" title="Manual ROE saved with the invoice and shown on the PDF. Not fetched automatically."
-                                    style="flex:1;" required>
-                                <button type="button" class="btn btn-secondary" id="invoiceUsdRoeRefreshBtn"
-                                    onclick="refreshUsdRoeFromApi()"
-                                    title="Optional: copy today’s API mid-rate into the field (you can still edit before saving)"
-                                    style="white-space:nowrap; padding:8px 12px; font-size:12px;">
-                                    <i class="fas fa-sync-alt"></i> Suggest API
-                                </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="invoice-card">
+                <div class="invoice-card-header">
+                    <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Invoice entry</h3>
+                </div>
+                <div style="padding: 24px;">
+                    <div id="bookingCancelledInvoiceBanner" role="status" hidden
+                        style="margin-bottom:16px;padding:12px 14px;border-radius:8px;background:#fff1f2;border:1px solid #fecdd3;color:#881337;font-size:13px;">
+                        Booking is cancelled for this shipment. Only <strong>Additional Only</strong> invoices are allowed
+                        (upload the charge in Tracking first).
+                    </div>
+                    <div class="invoice-grid" style="padding: 0;">
+                        <div>
+                            <div class="form-row">
+                                <span class="field-label">Place of Supply</span>
+                                <input type="text" class="manual-input" id="place_of_supply"
+                                    placeholder="Enter Place of Supply">
+                            </div>
+                            <div class="form-row">
+                                <span class="field-label">LPE Invoice Number</span>
+                                <input type="text" class="manual-input" id="invoice_number"
+                                    placeholder="Auto-generated on save" readonly
+                                    title="Next number in LPE/YY-YY/NNNNNN series; assigned when you save">
+                            </div>
+                            <div class="form-row">
+                                <span class="field-label">Freight IRN</span>
+                                <input type="text" class="manual-input" id="irn_val" placeholder="Enter Primary IRN Number">
+                            </div>
+                            <div class="form-row">
+                                <span class="field-label">Invoice Date</span>
+                                <input type="date" class="manual-input" id="invoice_date">
+                            </div>
+                            <div class="form-row">
+                                <span class="field-label">Payment Due Date</span>
+                                <input type="date" class="manual-input" id="payment_due_date">
                             </div>
                         </div>
-                        <div class="form-row" id="additionalInvoiceRefRow" style="display:none;">
-                            <span class="field-label">Additional Invoice Ref</span>
-                            <select id="additional_invoice_doc_id" class="manual-input">
-                                <option value="">Select uploaded additional invoice…</option>
-                            </select>
+                        <div>
+                            <div class="form-row">
+                                <span class="field-label">Zoho Invoice No</span>
+                                <input type="text" class="manual-input" id="zoho_invoice_number"
+                                    placeholder="Enter Zoho Invoice Number" autocomplete="off">
+                            </div>
+                            <div class="form-row">
+                                <span class="field-label">Zoho Invoice Date</span>
+                                <input type="date" class="manual-input" id="zoho_invoice_date">
+                            </div>
+                            <div class="form-row">
+                                <span class="field-label">Invoice Content</span>
+                                <select id="invoice_item_type" class="manual-input">
+                                    <option value="all">Complete (Standard + Additional)</option>
+                                    <option value="main">Main Only (Freight & Standard Charges)</option>
+                                    <option value="additional">Additional Only (Detention/Extra Charges)</option>
+                                </select>
+                            </div>
+                            <div class="form-row" id="invoiceCurrencyModeRow" style="display:none;">
+                                <span class="field-label">Invoice Currency</span>
+                                <select id="invoice_currency_mode" class="manual-input" title="Dual-invoice clients: one tax invoice for INR quote lines, one for USD quote lines">
+                                    <option value="inr">INR invoice — INR charge lines only</option>
+                                    <option value="usd">USD invoice — USD charge lines only</option>
+                                </select>
+                            </div>
+                            <div class="form-row" id="invoiceUsdRoeRow" style="display:none;">
+                                <span class="field-label">USD ROE</span>
+                                <div style="display:flex; gap:8px; align-items:center; flex:1;">
+                                    <input type="number" id="invoice_usd_roe" class="manual-input" min="0" step="0.01"
+                                        placeholder="Enter USD→INR rate" title="Manual ROE saved with the invoice and shown on the PDF. Not fetched automatically."
+                                        style="flex:1;" required>
+                                    <button type="button" class="btn btn-secondary" id="invoiceUsdRoeRefreshBtn"
+                                        onclick="refreshUsdRoeFromApi()"
+                                        title="Optional: copy today’s API mid-rate into the field (you can still edit before saving)"
+                                        style="white-space:nowrap; padding:8px 12px; font-size:12px;">
+                                        <i class="fas fa-sync-alt"></i> Suggest API
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="form-row" id="additionalInvoiceRefRow" style="display:none;">
+                                <span class="field-label">Additional Invoice Ref</span>
+                                <select id="additional_invoice_doc_id" class="manual-input">
+                                    <option value="">Select uploaded additional invoice…</option>
+                                </select>
+                            </div>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="invoice-card">
+                <div class="invoice-card-header">
+                    <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Zoho Books — line items to book</h3>
+                </div>
+                <div style="padding: 24px;">
+                    <p class="ci-section-note">Matches tax-invoice PDF math (HSN/SAC, qty, rate, IGST). Use this when creating the invoice in Zoho Books.</p>
+                    <div id="zohoPreviewLoading" class="ci-zoho-loading" hidden aria-live="polite">
+                        <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Loading line items…
+                    </div>
+                    <div id="zohoPreviewEmpty" class="ci-zoho-empty" hidden></div>
+                    <div class="ci-zoho-table-wrap" id="zohoPreviewTableWrap" hidden>
+                        <table class="ci-zoho-table" aria-label="Zoho booking line items">
+                            <thead>
+                                <tr>
+                                    <th scope="col">#</th>
+                                    <th scope="col">Item &amp; Description</th>
+                                    <th scope="col">HSN/SAC</th>
+                                    <th scope="col">Qty</th>
+                                    <th scope="col">Rate</th>
+                                    <th scope="col">IGST</th>
+                                    <th scope="col">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody id="zohoPreviewTableBody"></tbody>
+                        </table>
+                        <div class="ci-zoho-totals" id="zohoPreviewTotals" hidden></div>
                     </div>
                 </div>
 
                 <div class="form-actions form-actions-bar"
-                    style="background: #f8fafc; padding: 24px; border-top: 1px solid var(--border-light); display: flex; gap: 16px; justify-content: flex-end;">
-                    <button type="button" class="btn btn-secondary" onclick="goBack()">
-                        <i class="fas fa-arrow-left"></i> Back to Finance
-                    </button>
+                    style="background: #f8fafc; padding: 24px; border-top: 1px solid var(--border-light); display: flex; gap: 16px; justify-content: flex-end; flex-wrap: wrap;">
                     <button class="btn btn-primary" onclick="confirmRecordInvoice()"
                         style="background-color: var(--navy-600);">
                         <i class="fas fa-save"></i> Record Invoice

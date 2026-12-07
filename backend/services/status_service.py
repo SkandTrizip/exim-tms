@@ -64,6 +64,9 @@ def update_shipment_status(db: Session, enquiry_id: int, status_data: dict):
                     setattr(status, field, datetime.now())
             else:
                 setattr(status, field, None)
+                if field == "shipping_invoice":
+                    status.shipping_invoice_approved_at = None
+                    status.shipping_invoice_approved_by = None
 
     # Map extra metadata fields if provided
     metadata_fields = [

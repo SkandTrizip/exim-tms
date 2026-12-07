@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime
+from sqlalchemy import Column, Integer, String, DateTime, Float
 from backend.database import Base
 import datetime
 
@@ -15,6 +15,8 @@ class ShippingLine(Base):
     # Tax / Legal
     gst_number = Column(String)
     pan_number = Column(String)
+    # Vendor TDS on payables: 1.0, 2.0, or NULL = not applicable
+    tds_percent = Column(Float, nullable=True, default=2.0)
 
     # Primary Contact
     primary_contact_person      = Column(String)

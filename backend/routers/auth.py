@@ -10,7 +10,7 @@ from backend.database import get_db
 from backend.models.user import User
 from backend.schemas.user import Token, UserLogin
 from backend.utils.logger import logger
-from backend.config import ADMIN_USERS
+from backend.config import ADMIN_USERS, FINANCE_INVOICE_APPROVER_USERS
 
 router = APIRouter()
 
@@ -69,6 +69,24 @@ def require_admin(
             detail="Admin access required"
         )
     return current_user
+
+
+def require_finance_invoice_approver(
+    current_user: Optional[User] = Depends(get_current_user),
+) -> User:
+    """Operations or Admin — may approve vendor shipping invoice for client billing."""
+    if not current_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
+    if current_user.username.lower() not in FINANCE_INVOICE_APPROVER_USERS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Operations or Admin can approve vendor invoices",
+        )
+    return current_user
+
 
 # ── Login endpoints ────────────────────────────────────────────────────────────
 

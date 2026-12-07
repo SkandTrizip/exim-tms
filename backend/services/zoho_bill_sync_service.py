@@ -178,7 +178,7 @@ def sync_shipping_payment_bill(db: Session, payment_id: int, *, force: bool = Fa
 
     vendor_id, vendor_name = _resolve_vendor_id_for_shipping(db, row.enquiry_id)
     job_no = _enquiry_ref(db, row.enquiry_id)
-    ref = f"TMS-SP-{row.id}"
+    ref = (row.vendor_bill_number or "").strip() or f"TMS-SP-{row.id}"
     desc = row.description or row.payment_type or "Shipping line payment"
     amount = float(row.amount or 0)
     if amount <= 0:

@@ -256,9 +256,14 @@ function renderFinanceActionCell(e, subView, completionTab = 'pending') {
             }
             return renderFinanceDrawerActionBtn('finance-invoice', e.id, { icon: 'file-invoice', label: 'Invoice', title: 'Create additional client invoice' }, additionalOpts);
         }
-        return e.bl_received
-            ? renderFinanceDrawerActionBtn('finance-invoice', e.id, { icon: 'file-invoice', label: 'Invoice', title: 'Create client invoice' }, additionalOpts)
-            : `<button class="btn btn-secondary table-tool-btn finance-row-action-btn" type="button" disabled title="Wait for BL Received status"><i class="fas fa-clock"></i> Awaiting BL</button>`;
+        const bulkS = cachedBulkStatus[e.id];
+        if (!e.bl_received) {
+            return `<button class="btn btn-secondary table-tool-btn finance-row-action-btn" type="button" disabled title="Wait for BL Received status"><i class="fas fa-clock"></i> Awaiting BL</button>`;
+        }
+        if (bulkS && bulkS.shipping_invoice && !isShippingInvoiceApproved(bulkS)) {
+            return `<button class="btn btn-secondary table-tool-btn finance-row-action-btn" type="button" disabled title="Rohit or Operations must approve the vendor shipping invoice on Tracking"><i class="fas fa-user-check"></i> Awaiting approval</button>`;
+        }
+        return renderFinanceDrawerActionBtn('finance-invoice', e.id, { icon: 'file-invoice', label: 'Invoice', title: 'Create client invoice' }, additionalOpts);
     }
     return renderFinanceDrawerActionBtn('finance-payment', e.id, { icon: 'coins', label: 'Record', title: 'Record client payment' });
 }
@@ -376,6 +381,10 @@ function financeStatusBadge(e, subView, completionTab = 'pending') {
         const remarkHtml = renderFinanceInvoiceRemark(e);
         if (isCompleted || e.invoice_complete) {
             return `<span class="badge badge-completed"><i class="fas fa-check-circle"></i> Invoice Complete</span>${remarkHtml}`;
+        }
+        const bulkS = cachedBulkStatus[e.id];
+        if (bulkS && bulkS.shipping_invoice && !isShippingInvoiceApproved(bulkS)) {
+            return `<span class="badge badge-pending"><i class="fas fa-user-check"></i> Awaiting vendor invoice approval</span>${remarkHtml}`;
         }
         return e.bl_received
             ? `<span class="badge badge-pending"><i class="fas fa-clock"></i> IRN / Invoice Pending</span>${remarkHtml}`
@@ -587,7 +596,7 @@ function buildFinanceInvoiceTaskRows(operationalEnquiries, bulkStatus, additiona
         if (!s) continue;
 
         const bookingCancelled = !!s.booking_cancelled_at;
-        if (!bookingCancelled && (!s.shipping_invoice || !s.bl_received)) continue;
+        if (!bookingCancelled && (!s.shipping_invoice || !s.bl_received || !isShippingInvoiceApproved(s))) continue;
 
         const base = {
             ...e,
@@ -705,7 +714,7 @@ function countFinanceInvoiceTasks(completionTab) {
         if (!s) continue;
 
         const bookingCancelled = !!s.booking_cancelled_at;
-        if (!bookingCancelled && (!s.shipping_invoice || !s.bl_received)) continue;
+        if (!bookingCancelled && (!s.shipping_invoice || !s.bl_received || !isShippingInvoiceApproved(s))) continue;
 
         if (bookingCancelled) {
             const docs = docsByEnquiry[String(e.id)] || docsByEnquiry[e.id] || [];

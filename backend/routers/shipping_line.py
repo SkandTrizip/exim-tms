@@ -56,7 +56,10 @@ def create_shipping_line(
     if existing:
         raise HTTPException(status_code=400, detail="A shipping line with this name already exists")
 
-    payload = data.dict(exclude_none=True)
+    payload = data.model_dump(exclude_unset=True)
+    for key in list(payload.keys()):
+        if key != "tds_percent" and payload[key] is None:
+            del payload[key]
     # Remove status/submitted_by from user-supplied data — always set server-side
     payload.pop("status", None)
     payload.pop("submitted_by", None)
@@ -126,7 +129,7 @@ def update_shipping_line(
     sl = db.query(ShippingLine).filter(ShippingLine.id == id).first()
     if not sl:
         raise HTTPException(status_code=404, detail="Shipping Line not found")
-    for key, value in data.dict(exclude_none=True).items():
+    for key, value in data.model_dump(exclude_unset=True).items():
         setattr(sl, key, value)
     db.commit()
     db.refresh(sl)

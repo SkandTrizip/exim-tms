@@ -43,6 +43,7 @@ class ShippingPaymentCreate(BaseModel):
     currency: Optional[str] = "INR"
     description: Optional[str] = None
     payment_type: Optional[str] = "Main"
+    vendor_bill_number: Optional[str] = None
 
 @router.post("/shipping-payment")
 def record_shipping_payment(
@@ -81,6 +82,7 @@ def record_shipping_payment(
         existing.currency = payment.currency
         existing.description = payment.description
         existing.payment_type = payment.payment_type
+        existing.vendor_bill_number = payment.vendor_bill_number
     else:
         logger.info(
             "Recording new shipping payment for enquiry %s (UTRs: %s)",

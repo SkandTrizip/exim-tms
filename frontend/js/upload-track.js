@@ -498,12 +498,48 @@ function refreshQuoteSnapshotDisplays() {
             ? Math.round(currentPricingData.total_origin_charges_inr)
             : null);
 
-    const finalInr = currentFinalQuoteData?.final_quote_inr != null
+    const containers = (currentFinalQuoteData?.containers?.length
+        ? currentFinalQuoteData.containers
+        : currentPricingData.containers) || [];
+    const planned = currentFinalQuoteData?.planned_overheads || [];
+    const chargesInr = currentFinalQuoteData?.final_quote_inr != null
         ? Math.round(currentFinalQuoteData.final_quote_inr)
         : initialInr;
 
+    const overheadTotals = typeof sumPlannedOverheads === 'function'
+        ? sumPlannedOverheads(planned, containers)
+        : { lineSide: 0, clientSide: 0 };
+    const lineOh = overheadTotals.lineSide || 0;
+    const clientOh = overheadTotals.clientSide || 0;
+    const hasOverheads = lineOh > 0 || clientOh > 0;
+    const finalInr = chargesInr != null ? chargesInr + lineOh : null;
+
     setInr('display_initial_quote', initialInr);
     setInr('display_final_quote', finalInr);
+
+    const showBreakdown = !!currentFinalQuoteData && hasOverheads;
+    const toggleRow = (id, show) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = show ? 'grid' : 'none';
+    };
+    toggleRow('row_final_quote_charges', showBreakdown);
+    toggleRow('row_final_quote_overhead_line', lineOh > 0);
+    toggleRow('row_final_quote_overhead_client', clientOh > 0);
+    if (showBreakdown) setInr('display_final_quote_charges', chargesInr);
+    if (lineOh > 0) setInr('display_final_quote_overhead_line', lineOh);
+    if (clientOh > 0) setInr('display_final_quote_overhead_client', clientOh);
+
+    const previewWrap = document.getElementById('final_quote_overheads_preview_wrap');
+    const previewHost = document.getElementById('final_quote_overheads_preview');
+    if (previewWrap && previewHost) {
+        if (hasOverheads && typeof renderPlannedOverheadsPreview === 'function') {
+            previewWrap.hidden = false;
+            previewHost.innerHTML = renderPlannedOverheadsPreview(planned, containers, escapeHtml);
+        } else {
+            previewWrap.hidden = true;
+            previewHost.innerHTML = '';
+        }
+    }
 }
 
 window.onFinalQuoteSaved = function (finalQuote) {
@@ -649,7 +685,87 @@ function toggleSobDatePicker(checkbox) {
 
     saveChecklistState();
     checkAllDependencies();
+    if (dateId === 'date_shipping_invoice') {
+        renderShippingInvoiceApproval({
+            shipping_invoice: checkbox.checked ? true : null,
+            shipping_invoice_approved: false,
+        });
+    }
 }
+
+function renderShippingInvoiceApproval(state) {
+    const wrap = document.getElementById('shippingInvoiceApprovalWrap');
+    const badge = document.getElementById('shippingInvoiceApprovalBadge');
+    const btn = document.getElementById('btn_approve_shipping_invoice');
+    if (!wrap || !badge || !btn) return;
+
+    const hasInv = !!(state && state.shipping_invoice);
+    if (!hasInv) {
+        wrap.hidden = true;
+        return;
+    }
+    wrap.hidden = false;
+
+    const approved = typeof isShippingInvoiceApproved === 'function' && isShippingInvoiceApproved(state);
+    if (approved) {
+        const by = state.shipping_invoice_approved_by || 'Ops/Admin';
+        badge.innerHTML = `<i class="fas fa-check-circle"></i> Approved for Create Invoice · ${escapeHtml(by)}`;
+        badge.style.color = '#047857';
+        wrap.style.background = '#ecfdf5';
+        wrap.style.borderColor = '#a7f3d0';
+        btn.style.display = 'none';
+        return;
+    }
+
+    badge.style.color = '#92400e';
+    wrap.style.background = '#fffbeb';
+    wrap.style.borderColor = '#fde68a';
+    const canApprove = typeof canApproveVendorShippingInvoice === 'function' && canApproveVendorShippingInvoice();
+    badge.innerHTML = canApprove
+        ? '<i class="fas fa-clock"></i> Approve below to send this job to Finance → Create Invoice'
+        : '<i class="fas fa-clock"></i> Pending Rohit or Operations approval for Create Invoice';
+    btn.style.display = canApprove ? 'inline-flex' : 'none';
+}
+
+async function approveShippingInvoiceForCreateInvoice(btn) {
+    if (!currentEnquiryData?.id) return;
+    const token = localStorage.getItem('token') || '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Approving…';
+    }
+    try {
+        const res = await fetch(
+            `${CONFIG.API_URL}/api/tracking/status/${currentEnquiryData.id}/approve-shipping-invoice`,
+            {
+                method: 'POST',
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+            }
+        );
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const msg = body.detail || 'Approval failed';
+            if (typeof showModal === 'function') showModal('Could not approve', msg, 'error');
+            else alert(msg);
+            return;
+        }
+        const okMsg = 'This job can appear under Finance → Create Invoice (once BL is received).';
+        if (typeof showModal === 'function') showModal('Approved', okMsg, 'success');
+        else alert(okMsg);
+        await loadChecklistState();
+    } catch (e) {
+        console.error(e);
+        if (typeof showModal === 'function') showModal('Error', 'Network error while approving.', 'error');
+        else alert('Network error while approving.');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-user-check"></i> Approve for Create Invoice';
+        }
+    }
+}
+
+window.approveShippingInvoiceForCreateInvoice = approveShippingInvoiceForCreateInvoice;
 
 /**
  * Enable/Disable rows based on milestones (SOB and Payment)
@@ -971,6 +1087,7 @@ function applyChecklistState(state, isBackend = false) {
     // Ensure dependencies are applied AFTER applying state
     checkAllDependencies();
     updateGenerateHblRowVisibility();
+    renderShippingInvoiceApproval(state);
 }
 
 // Interim display until loadChecklistState applies booking_confirmed from the API.

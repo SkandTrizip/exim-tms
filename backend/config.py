@@ -89,6 +89,13 @@ AUTH_USERS = [
 # Admin usernames (case-insensitive check is done in code)
 ADMIN_USERS = [u["username"].lower() for u in AUTH_USERS if u.get("is_admin")]
 
+# May approve shipping-line vendor invoice → unlocks Finance → Create Invoice
+FINANCE_INVOICE_APPROVER_USERS = list(
+    dict.fromkeys(
+        ADMIN_USERS + [u["username"].lower() for u in AUTH_USERS if u["username"].lower() == "operations"]
+    )
+)
+
 CONTAINER_TYPES = [
     "20'STD", "40'STD", "40'HC", "45'HC",
     "20'FR(In-guage)", "40'FR(In-guage)",

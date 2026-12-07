@@ -179,8 +179,8 @@
                             <!-- Quick Entry Form -->
                             <div class="quick-entry-form"
                                 style="background: var(--gray-50); padding: 16px; border-radius: 8px; border: 1px solid var(--border-light); margin-bottom: 20px;">
-                                <div
-                                    style="display: grid; grid-template-columns: 140px 1fr 1fr 1fr 140px auto; gap: 12px; align-items: end;">
+                                <div class="quick-entry-grid"
+                                    style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; align-items: end;">
                                     <div class="form-group" style="margin-bottom: 0;">
                                         <label style="font-size: 11px; margin-bottom: 4px;">Type</label>
                                         <select id="quick_pay_type" class="form-control"
@@ -194,6 +194,13 @@
                                         <label style="font-size: 11px; margin-bottom: 4px;">Description</label>
                                         <input type="text" id="quick_pay_desc" class="form-control"
                                             style="padding: 6px; font-size: 12px;" placeholder="e.g. Detention">
+                                    </div>
+                                    <div class="form-group" style="margin-bottom: 0;">
+                                        <label style="font-size: 11px; margin-bottom: 4px;">Bill number</label>
+                                        <input type="text" id="quick_pay_bill_no" class="form-control"
+                                            style="padding: 6px; font-size: 12px;"
+                                            placeholder="Vendor invoice no."
+                                            autocomplete="off">
                                     </div>
                                     <div class="form-group" style="margin-bottom: 0;">
                                         <label style="font-size: 11px; margin-bottom: 4px;">UTR Number</label>
@@ -224,6 +231,7 @@
                                         <tr
                                             style="background: #f8fafc; text-align: left; border-bottom: 2px solid #e2e8f0;">
                                             <th style="padding: 12px; color: var(--text-tertiary);">Type</th>
+                                            <th style="padding: 12px; color: var(--text-tertiary);">Bill No.</th>
                                             <th style="padding: 12px; color: var(--text-tertiary);">Description</th>
                                             <th style="padding: 12px; color: var(--text-tertiary);">UTR Number</th>
                                             <th style="padding: 12px; color: var(--text-tertiary);">Date</th>
@@ -236,7 +244,7 @@
                                     <tbody id="paymentsTableBody">
                                         <!-- Will be populated dynamically -->
                                         <tr>
-                                            <td colspan="6"
+                                            <td colspan="7"
                                                 style="padding: 24px; text-align: center; color: var(--text-tertiary);">
                                                 Loading payments...</td>
                                         </tr>
@@ -244,7 +252,7 @@
                                     <tfoot>
                                         <tr
                                             style="background: #fdfdfd; font-weight: 700; border-top: 2px solid #e2e8f0;">
-                                            <td colspan="4"
+                                            <td colspan="5"
                                                 style="padding: 12px; text-align: right; color: var(--navy-700);">Total
                                                 Payments Recorded:</td>
                                             <td id="totalPaymentsAmount"
@@ -502,6 +510,7 @@
 
     <script src="js/config.js"></script>
     <script src="js/common.js"></script>
+    <script src="js/hsn-sac-utils.js"></script>
     <script src="js/finance-details.js"></script>
 </body>
 

@@ -4,6 +4,9 @@ from typing import List, Optional
 import json
 import datetime
 from backend.database import get_db
+from backend.models.shipment_status import ShipmentStatus
+from backend.models.user import User
+from backend.routers.auth import require_finance_invoice_approver
 from backend.services import document_service, status_service
 from backend.services.enquiry_economics_service import sync_enquiry_economics
 from backend.schemas.document import ShipmentDocument
@@ -129,6 +132,7 @@ def get_status_bulk(ids: str, db: Session = Depends(get_db)):
     result = {}
     for s in statuses:
         has_payment = s.enquiry_id in paid_enquiry_ids or s.pay_line is not None
+        approved = getattr(s, "shipping_invoice_approved_at", None) is not None
         result[s.enquiry_id] = {
             "enquiry_id":       s.enquiry_id,
             "booking_cancelled_at": s.booking_cancelled_at,
@@ -140,10 +144,52 @@ def get_status_bulk(ids: str, db: Session = Depends(get_db)):
             "inv_raised":       s.inv_raised,
             "pay_client":       s.pay_client,
             "shipping_invoice": s.shipping_invoice,
+            "shipping_invoice_approved": approved,
+            "shipping_invoice_approved_at": s.shipping_invoice_approved_at,
+            "shipping_invoice_approved_by": getattr(s, "shipping_invoice_approved_by", None),
             "shipping_payment_done": has_payment,
             "master_number":    getattr(s, 'master_number', None),
         }
     return result
+
+
+@router.post("/status/{enquiry_id}/approve-shipping-invoice")
+def approve_shipping_invoice_for_client_billing(
+    enquiry_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_finance_invoice_approver),
+):
+    """
+    Rohit (Admin) or Operations approves the vendor shipping-line invoice.
+    Unlocks the job in Finance → Create Invoice (with BL received).
+    """
+    status = db.query(ShipmentStatus).filter(ShipmentStatus.enquiry_id == enquiry_id).first()
+    if not status or not status.shipping_invoice:
+        raise HTTPException(
+            status_code=400,
+            detail="Mark shipping line invoice as received on Tracking before approval.",
+        )
+    if status.shipping_invoice_approved_at:
+        return {
+            "message": "Already approved for client invoicing",
+            "approved_by": status.shipping_invoice_approved_by,
+            "approved_at": status.shipping_invoice_approved_at.isoformat(),
+        }
+    status.shipping_invoice_approved_at = datetime.datetime.utcnow()
+    status.shipping_invoice_approved_by = user.username
+    db.commit()
+    db.refresh(status)
+    logger.info(
+        "Shipping invoice approved enquiry_id=%s by=%s",
+        enquiry_id,
+        user.username,
+    )
+    return {
+        "message": "Approved — job will appear under Finance → Create Invoice",
+        "approved_by": status.shipping_invoice_approved_by,
+        "approved_at": status.shipping_invoice_approved_at.isoformat(),
+    }
+
 
 @router.get("/status/{enquiry_id}")
 def get_status(enquiry_id: int, db: Session = Depends(get_db)):

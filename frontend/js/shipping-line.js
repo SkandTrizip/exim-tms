@@ -130,7 +130,12 @@ async function handleSubmit(e) {
         bank: val('sl_bank'),
         bank_branch: val('sl_bank_branch'),
     };
-    Object.keys(payload).forEach(k => { if (!payload[k]) delete payload[k]; });
+    const tdsRaw = val('sl_tds_percent');
+    payload.tds_percent = tdsRaw === 'na' ? null : parseFloat(tdsRaw || '2');
+    Object.keys(payload).forEach(k => {
+        if (k === 'tds_percent') return;
+        if (!payload[k]) delete payload[k];
+    });
 
     try {
         const url = editingSLId
@@ -369,6 +374,12 @@ async function editShippingLine(id) {
             const el = document.getElementById(docId);
             if (el) el.value = sl[objKey] || '';
         }
+        const tdsEl = document.getElementById('sl_tds_percent');
+        if (tdsEl) {
+            if (sl.tds_percent == null) tdsEl.value = 'na';
+            else if (Number(sl.tds_percent) === 1) tdsEl.value = '1';
+            else tdsEl.value = '2';
+        }
 
         // Show banner and actions inside the form tab
         showStatusBanner(sl);
@@ -405,7 +416,8 @@ async function openSummary(id) {
                     ['Office Location', sl.office_location],
                     ['Office Address', sl.office_address],
                     ['GST Number', sl.gst_number],
-                    ['PAN Number', sl.pan_number]
+                    ['PAN Number', sl.pan_number],
+                    ['TDS on vendor bills', sl.tds_percent == null ? 'Not applicable' : `${sl.tds_percent}%`],
                 ]
             },
             {

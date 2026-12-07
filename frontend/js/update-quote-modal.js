@@ -111,8 +111,16 @@ function ensureUpdateQuoteModalShell() {
                                 <label><i class="fas fa-plane"></i> Client Rate Total (INR)</label>
                                 <div class="amount" id="uqFinalClientTotal" style="color:#374151">₹0</div>
                             </div>
+                            <div class="uq-total-card" id="uqFinalOverheadLineCard" hidden>
+                                <label><i class="fas fa-coins"></i> + Overheads (line side)</label>
+                                <div class="amount" id="uqFinalOverheadLineTotal" style="color:#0d9488">₹0</div>
+                            </div>
+                            <div class="uq-total-card" id="uqFinalOverheadClientCard" hidden>
+                                <label><i class="fas fa-coins"></i> Overheads (client side)</label>
+                                <div class="amount" id="uqFinalOverheadClientTotal" style="color:#b45309;font-size:18px">₹0</div>
+                            </div>
                             <div class="uq-total-card highlight">
-                                <label><i class="fas fa-money-bill-wave"></i> Final Quote Amount</label>
+                                <label><i class="fas fa-money-bill-wave"></i> Final Quote Amount (incl. line overheads)</label>
                                 <div class="amount" id="uqFinalQuoteAmount">₹0</div>
                             </div>
                         </div>
@@ -128,7 +136,7 @@ function ensureUpdateQuoteModalShell() {
                             </div>
                             <div id="uqPlannedOverheadsEmpty" class="uq-overheads-empty">No optional overheads added.</div>
                             <datalist id="uqOverheadNamesList"></datalist>
-                        <div id="uqPlannedOverheadsList" class="uq-overheads-list"></div>
+                            <div id="uqPlannedOverheadsList" class="uq-overheads-list"></div>
                         </div>
                     </section>
                 </div>
@@ -143,6 +151,7 @@ function ensureUpdateQuoteModalShell() {
         </div>
     `;
     document.body.appendChild(overlay);
+    bindUqOverheadInputListeners();
 }
 
 function notifyTrackingIframeFinalQuoteSaved(finalQuote) {
@@ -582,6 +591,35 @@ function updateInitialTotals(containers) {
     set('uqInitialTotal', line);
 }
 
+function readPlannedOverheadRowsFromDom() {
+    const listEl = document.getElementById('uqPlannedOverheadsList');
+    if (!listEl) return uqState.plannedOverheads || [];
+    const rows = [];
+    listEl.querySelectorAll('.uq-overhead-card').forEach((rowEl) => {
+        const overheadName = (rowEl.querySelector('.uq-oh-name')?.value || '').trim();
+        const amount = parseFloat(rowEl.querySelector('.uq-oh-amount')?.value);
+        if (!overheadName || !Number.isFinite(amount) || amount <= 0) return;
+        rows.push({
+            overhead_name: overheadName,
+            amount,
+            currency: rowEl.querySelector('.uq-oh-currency')?.value || 'INR',
+            cost_impact: rowEl.querySelector('.uq-oh-side')?.value || 'add_to_shipping_line',
+        });
+    });
+    return rows;
+}
+
+let uqOverheadListenersBound = false;
+
+function bindUqOverheadInputListeners() {
+    if (uqOverheadListenersBound) return;
+    const listEl = document.getElementById('uqPlannedOverheadsList');
+    if (!listEl) return;
+    uqOverheadListenersBound = true;
+    listEl.addEventListener('input', () => updateFinalTotals());
+    listEl.addEventListener('change', () => updateFinalTotals());
+}
+
 function updateFinalTotals() {
     const line = sumContainersInr(uqState.finalContainers, false);
     const client = sumContainersInr(uqState.finalContainers, true);
@@ -590,13 +628,28 @@ function updateFinalTotals() {
         : [];
     updateInitialTotals(initialContainers);
 
+    const overheadRows = readPlannedOverheadRowsFromDom();
+    const { lineSide, clientSide } = typeof sumPlannedOverheads === 'function'
+        ? sumPlannedOverheads(overheadRows, uqState.finalContainers)
+        : { lineSide: 0, clientSide: 0 };
+    const finalWithOverheads = line + (lineSide || 0);
+
     const set = (id, val) => {
         const el = document.getElementById(id);
         if (el) el.textContent = '₹' + val.toLocaleString();
     };
+    const toggleCard = (id, show) => {
+        const el = document.getElementById(id);
+        if (el) el.hidden = !show;
+    };
+
     set('uqFinalLineTotal', line);
     set('uqFinalClientTotal', client);
-    set('uqFinalQuoteAmount', line);
+    set('uqFinalQuoteAmount', finalWithOverheads);
+    toggleCard('uqFinalOverheadLineCard', lineSide > 0);
+    toggleCard('uqFinalOverheadClientCard', clientSide > 0);
+    if (lineSide > 0) set('uqFinalOverheadLineTotal', lineSide);
+    if (clientSide > 0) set('uqFinalOverheadClientTotal', clientSide);
 }
 
 function syncAllFinalRowsFromDom() {
@@ -739,6 +792,7 @@ function renderUqPlannedOverheads() {
                 </div>
             </div>`;
     }).join('');
+    updateFinalTotals();
 }
 
 function addUqPlannedOverheadRow() {
@@ -956,8 +1010,9 @@ async function openUpdateQuoteModalInternal(quote, options = {}) {
         renderInitialTable(initialContainers);
         updateInitialTotals(initialContainers);
         renderFinalTables();
-        updateFinalTotals();
         renderUqPlannedOverheads();
+        bindUqOverheadInputListeners();
+        updateFinalTotals();
     } catch (err) {
         closeUpdateQuoteModal();
         showModal('Error', err.message || 'Could not load quote for update.', 'error');

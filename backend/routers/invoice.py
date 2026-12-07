@@ -41,6 +41,8 @@ class InvoiceCreate(BaseModel):
     place_of_supply: str
     customer_invoice_no: Optional[str] = None
     irn: Optional[str] = None
+    zoho_invoice_number: Optional[str] = None
+    zoho_invoice_date: Optional[datetime.date] = None
     item_type: str = "all"
     currency_mode: Optional[str] = None
     usd_roe: Optional[float] = None
@@ -253,54 +255,261 @@ def get_invoice_details(
     return invoice
 
 
-@router.get("/rates-preview/{enquiry_id}")
-def get_invoice_rates_preview(
+def _zoho_display_description(description: str) -> str:
+    """Line item title as booked in Zoho Books (freight vs other charges)."""
+    desc = (description or "Charge").strip()
+    lower = desc.lower()
+    if "ocean freight" in lower or lower == "air freight":
+        return desc
+    if lower.startswith("other charges"):
+        return desc
+    return f"Other Charges ({desc})"
+
+
+def _client_gst_applicable_for_enquiry(db: Session, enquiry_id: int) -> bool:
+    from backend.models.enquiry import Enquiry
+    from backend.models.client_origin import ClientOrigin
+    from backend.models.client_master import ClientMaster
+    from backend.utils.client_utils import strip_branch_suffix
+
+    enquiry = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
+    if not enquiry:
+        return True
+    base = strip_branch_suffix(enquiry.client_name)
+    origin = db.query(ClientOrigin).filter(ClientOrigin.unique_client_name == base).first()
+    if not origin:
+        return True
+    master = (
+        db.query(ClientMaster)
+        .filter(
+            ClientMaster.origin_id == origin.id,
+            ClientMaster.client_name == enquiry.client_name,
+        )
+        .first()
+    )
+    if not master:
+        master = db.query(ClientMaster).filter(ClientMaster.origin_id == origin.id).first()
+    return True if master is None else (master.gst_applicable is not False)
+
+
+def build_zoho_booking_preview(
+    db: Session,
     enquiry_id: int,
-    currency_mode: Optional[str] = Query(None),
-    db: Session = Depends(get_db),
-):
-    """Charge lines for create-invoice (final quote preferred)."""
-    _reject_main_invoice_when_booking_cancelled(db, enquiry_id, "main")
+    *,
+    item_type: str = "all",
+    currency_mode: Optional[str] = None,
+    additional_doc_id: Optional[int] = None,
+    usd_roe: Optional[float] = None,
+) -> dict:
+    """Mirrors tax-invoice PDF line math for Create Invoice / Zoho display."""
+    it_norm = (item_type or "all").strip().lower()
+    if it_norm != "additional":
+        _reject_main_invoice_when_booking_cancelled(db, enquiry_id, it_norm)
+
     containers, source = invoice_quote_service.get_invoice_charge_containers(db, enquiry_id)
-    if not source:
+    if not source and it_norm != "additional":
         raise HTTPException(status_code=404, detail="No quote found for this enquiry")
 
     invoicing_type = client_invoicing_service.get_customer_invoicing_type_for_enquiry(
         db, enquiry_id
     )
     dual_split = client_invoicing_service.is_dual_usd_inr_invoicing(invoicing_type)
-    cm = (currency_mode or "").strip().lower() if dual_split else None
+    invoice_currency_bucket = (currency_mode or "inr").strip().lower()
+    if invoice_currency_bucket not in ("usd", "inr"):
+        invoice_currency_bucket = "inr"
+    apply_line_currency_split = dual_split and it_norm in ("all", "main")
+    if not apply_line_currency_split:
+        invoice_currency_bucket = None
+    usd_line_invoice = invoice_currency_bucket == "usd"
 
-    lines = []
-    for container in sorted(containers, key=lambda c: c.container_sequence or 0):
-        for charge in sorted(
-            container.charges or [],
-            key=lambda ch: (ch.charge_sequence or 0, ch.id or 0),
-        ):
-            if charge.account_type != "On Your Account":
-                continue
-            vendor_rate = invoice_quote_service.client_rate_for_invoice(charge)
-            if vendor_rate is None:
-                continue
-            curr = (charge.currency or "INR").upper()
-            if dual_split and cm in ("usd", "inr"):
-                if not invoice_quote_service.belongs_to_currency_invoice(curr, cm):
+    recorded_usd_roe: Optional[float] = None
+    if usd_line_invoice:
+        if usd_roe is not None:
+            try:
+                val = float(usd_roe)
+            except (TypeError, ValueError):
+                val = 0.0
+            if val > 0:
+                recorded_usd_roe = round(val, 2)
+        if recorded_usd_roe is None:
+            return {
+                "source": source,
+                "roe_required": True,
+                "currency_label": "USD",
+                "gst_applicable": _client_gst_applicable_for_enquiry(db, enquiry_id),
+                "lines": [],
+                "totals": {"taxable": 0.0, "igst": 0.0, "grand_total": 0.0},
+            }
+
+    gst_applicable = _client_gst_applicable_for_enquiry(db, enquiry_id)
+    currency_label = "USD" if usd_line_invoice else "INR"
+
+    lines: list = []
+    sn = 0
+    grand_taxable = 0.0
+    grand_igst = 0.0
+    grand_total = 0.0
+
+    if it_norm in ("all", "main") and containers:
+        for container in sorted(containers, key=lambda c: c.container_sequence or 0):
+            for charge in sorted(
+                container.charges or [],
+                key=lambda ch: (ch.charge_sequence or 0, ch.id or 0),
+            ):
+                if charge.account_type != "On Your Account":
                     continue
-            vendor_ex = invoice_quote_service.client_exchange_rate_for_invoice(charge)
+                vendor_rate = invoice_quote_service.client_rate_for_invoice(charge)
+                if vendor_rate is None:
+                    continue
+                line_curr = (charge.currency or "INR").upper()
+                if apply_line_currency_split and not invoice_quote_service.belongs_to_currency_invoice(
+                    line_curr, invoice_currency_bucket
+                ):
+                    continue
+                sac_code = resolve_hsn_sac(
+                    charge.charge_description,
+                    getattr(charge, "hsn_sac", None),
+                )
+                gst_pct = igst_percent_for_charge(
+                    charge.charge_description, gst_applicable=gst_applicable
+                )
+                try:
+                    if usd_line_invoice:
+                        _, _, taxable_amt = invoice_quote_service.taxable_usd_for_invoice_charge(
+                            charge, vendor_rate, recorded_usd_roe or 0.0
+                        )
+                    else:
+                        _, _, taxable_amt = invoice_quote_service.taxable_inr_for_invoice_charge(
+                            charge, vendor_rate
+                        )
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                igst_amt = taxable_amt * (gst_pct / 100.0) if gst_applicable else 0.0
+                line_total = taxable_amt + igst_amt
+                sn += 1
+                qty = float(charge.quantity or 0)
+                grand_taxable += taxable_amt
+                grand_igst += igst_amt
+                grand_total += line_total
+                lines.append(
+                    {
+                        "index": sn,
+                        "item_description": _zoho_display_description(charge.charge_description),
+                        "charge_description": charge.charge_description,
+                        "hsn_sac": sac_code,
+                        "quantity": qty,
+                        "qty_label": f"{qty:g} unit" if qty != 1 else "1",
+                        "rate": round(vendor_rate, 2),
+                        "currency": line_curr,
+                        "taxable_amount": round(taxable_amt, 2),
+                        "igst_percent": gst_pct if gst_applicable else 0,
+                        "igst_amount": round(igst_amt, 2),
+                        "amount": round(line_total, 2),
+                    }
+                )
+
+    if it_norm in ("all", "additional"):
+        from backend.models.document import ShipmentDocument
+
+        additional_docs = db.query(ShipmentDocument).filter(
+            ShipmentDocument.enquiry_id == enquiry_id,
+            ShipmentDocument.document_type == "additionalInvoice",
+        ).all()
+        if it_norm == "additional" and additional_doc_id is not None:
+            additional_docs = [
+                d for d in additional_docs if int(d.id) == int(additional_doc_id)
+            ]
+        elif it_norm == "additional":
+            additional_docs = []
+
+        for add_doc in additional_docs:
+            metadata = add_doc.metadata_info or {}
+            desc_val = metadata.get("charge_details", "Additional Charge")
+            sac_code = metadata.get("hsn_sac") or resolve_hsn_sac(desc_val, None)
+            gst_pct = igst_percent_for_charge(desc_val, gst_applicable=gst_applicable)
+            try:
+                curr_amt = float(metadata.get("amount", 0))
+            except (ValueError, TypeError):
+                curr_amt = 0.0
+            curr = (metadata.get("currency") or "INR").upper()
+            if apply_line_currency_split and not invoice_quote_service.belongs_to_currency_invoice(
+                curr, invoice_currency_bucket
+            ):
+                continue
+            meta_roe = metadata.get("roe", metadata.get("exchange_rate"))
+            try:
+                if usd_line_invoice:
+                    _, _, taxable_amt = invoice_quote_service.taxable_usd_for_additional_amount(
+                        curr_amt, recorded_usd_roe or 0.0
+                    )
+                else:
+                    _, _, taxable_amt = invoice_quote_service.taxable_inr_for_additional_amount(
+                        curr_amt, curr, containers or [], exchange_rate=meta_roe
+                    )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            igst_amt = taxable_amt * (gst_pct / 100.0) if gst_applicable else 0.0
+            line_total = taxable_amt + igst_amt
+            sn += 1
+            grand_taxable += taxable_amt
+            grand_igst += igst_amt
+            grand_total += line_total
             lines.append(
                 {
-                    "charge_description": charge.charge_description,
+                    "index": sn,
+                    "item_description": _zoho_display_description(desc_val),
+                    "charge_description": desc_val,
+                    "hsn_sac": sac_code,
+                    "quantity": 1.0,
+                    "qty_label": "1 unit",
+                    "rate": round(curr_amt, 2),
                     "currency": curr,
-                    "quantity": charge.quantity,
-                    "vendor_rate": vendor_rate,
-                    "vendor_exchange_rate": vendor_ex,
+                    "taxable_amount": round(taxable_amt, 2),
+                    "igst_percent": gst_pct if gst_applicable else 0,
+                    "igst_amount": round(igst_amt, 2),
+                    "amount": round(line_total, 2),
                 }
             )
 
+    if apply_line_currency_split and not lines and not (it_norm == "additional" and not additional_doc_id):
+        bucket_label = (invoice_currency_bucket or "inr").upper()
+        raise HTTPException(
+            status_code=422,
+            detail=f"No billable {bucket_label} charge lines on this job for this invoice.",
+        )
+
     return {
         "source": source,
+        "roe_required": False,
+        "currency_label": currency_label,
+        "gst_applicable": gst_applicable,
         "lines": lines,
+        "totals": {
+            "taxable": round(grand_taxable, 2),
+            "igst": round(grand_igst, 2),
+            "grand_total": round(grand_total, 2),
+        },
     }
+
+
+@router.get("/rates-preview/{enquiry_id}")
+def get_invoice_rates_preview(
+    enquiry_id: int,
+    currency_mode: Optional[str] = Query(None),
+    item_type: str = Query("all"),
+    additional_doc_id: Optional[int] = Query(None),
+    usd_roe: Optional[float] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Charge lines + Zoho booking preview (final quote preferred)."""
+    return build_zoho_booking_preview(
+        db,
+        enquiry_id,
+        item_type=item_type,
+        currency_mode=currency_mode,
+        additional_doc_id=additional_doc_id,
+        usd_roe=usd_roe,
+    )
 
 @router.get("/tracker")
 def invoice_tracker_dashboard(

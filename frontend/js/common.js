@@ -34,6 +34,28 @@ function isInvoicePaymentReceived(inv) {
     return !!inv.is_paid;
 }
 
+function getSessionUsername() {
+    const raw = localStorage.getItem('user') || '';
+    try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.username) {
+            return String(parsed.username);
+        }
+    } catch (_) { /* plain string username */ }
+    return raw;
+}
+
+/** Rohit (admin) or Operations — may approve vendor shipping invoice. */
+function canApproveVendorShippingInvoice() {
+    const u = getSessionUsername().toLowerCase();
+    return u === 'operations' || u === 'rohit' || u === 'admin';
+}
+
+function isShippingInvoiceApproved(status) {
+    if (!status || !status.shipping_invoice) return false;
+    return !!(status.shipping_invoice_approved || status.shipping_invoice_approved_at);
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     const user = localStorage.getItem('user');
     if (user) {

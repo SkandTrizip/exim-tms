@@ -122,6 +122,14 @@
     border-top: 1px dashed #cbd5e1;
 }
 
+.bill-breakdown__subtotal {
+    background: #fafbfc;
+}
+
+.bill-breakdown__subtotal .bill-breakdown__label {
+    color: #475569;
+}
+
 .bill-breakdown__net {
     background: #f0f6fc;
     border-bottom: 1px solid #e2e8f0;

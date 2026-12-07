@@ -23,6 +23,9 @@ class ShipmentStatus(Base):
     shipping_bill = Column(DateTime)
     sob = Column(DateTime)
     shipping_invoice = Column(DateTime)
+    # Ops / Admin approval of vendor shipping invoice before client Create Invoice
+    shipping_invoice_approved_at = Column(DateTime)
+    shipping_invoice_approved_by = Column(String)
     bl_received = Column(DateTime)
     origin_cert = Column(DateTime)
     customs_decl = Column(DateTime)

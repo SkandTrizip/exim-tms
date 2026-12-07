@@ -14,6 +14,8 @@ class Invoice(Base):
     place_of_supply = Column(String)
     payment_due_date = Column(Date)
     irn = Column(String, nullable=True)
+    zoho_invoice_number = Column(String, nullable=True)
+    zoho_invoice_date = Column(Date, nullable=True)
     # 'all'/'main' -> main invoice, 'additional' -> additional invoice
     item_type = Column(String, default="all")
     # For dual_usd_inr clients: 'usd' | 'inr' on main invoices; null on standard clients

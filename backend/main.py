@@ -41,6 +41,8 @@ _column_migrations = [
     ("enquiries", "air_cargo_details", "TEXT"),
     ("shipment_statuses", "container_number", "VARCHAR"),
     ("shipment_statuses", "booking_cancelled_at", "TIMESTAMP"),
+    ("shipment_statuses", "shipping_invoice_approved_at", "TIMESTAMP"),
+    ("shipment_statuses", "shipping_invoice_approved_by", "VARCHAR"),
     ("invoices", "customer_invoice_no", "VARCHAR"),
     ("invoices", "item_type", "VARCHAR DEFAULT 'all'"),
     ("invoices", "remark", "TEXT"),
@@ -48,6 +50,8 @@ _column_migrations = [
     ("invoices", "currency_mode", "VARCHAR"),
     ("invoices", "bank_account", "VARCHAR"),
     ("invoices", "usd_roe", "FLOAT"),
+    ("invoices", "zoho_invoice_number", "VARCHAR"),
+    ("invoices", "zoho_invoice_date", "DATE"),
     ("client_master", "customer_invoicing_type", "VARCHAR DEFAULT 'standard'"),
     ("client_master", "gst_applicable", "BOOLEAN DEFAULT true"),
     ("quotes", "initial_quote_snapshot", "TEXT"),
@@ -67,6 +71,7 @@ _column_migrations = [
     ("final_quote_overheads", "pay_to_type", "VARCHAR DEFAULT 'payee'"),
     ("final_quote_overheads", "payee_id", "INTEGER"),
     ("final_quote_overheads", "payee_name", "VARCHAR"),
+    ("shipping_payments", "vendor_bill_number", "VARCHAR"),
     ("shipping_payments", "zoho_bill_id", "VARCHAR"),
     ("shipping_payments", "zoho_bill_number", "VARCHAR"),
     ("shipping_payments", "zoho_sync_status", "VARCHAR"),
@@ -80,6 +85,7 @@ _column_migrations = [
     ("overhead_payments", "zoho_synced_at", "TIMESTAMP"),
     ("overhead_payments", "zoho_utr_synced_at", "TIMESTAMP"),
     ("payees", "zoho_vendor_id", "VARCHAR"),
+    ("shipping_lines", "tds_percent", "FLOAT DEFAULT 2.0"),
 ]
 with engine.connect() as _conn:
     _inspector = inspect(engine)
@@ -143,6 +149,21 @@ with engine.connect() as _conn:
         logger.info("Synced invoices.is_paid from payment_date where needed")
     except ProgrammingError:
         logger.info("Invoice is_paid sync skipped")
+
+# Existing trips: treat vendor shipping invoice as already approved
+with engine.connect() as _conn:
+    try:
+        _conn.execute(
+            text(
+                "UPDATE shipment_statuses SET shipping_invoice_approved_at = shipping_invoice, "
+                "shipping_invoice_approved_by = 'legacy' "
+                "WHERE shipping_invoice IS NOT NULL AND shipping_invoice_approved_at IS NULL"
+            )
+        )
+        _conn.commit()
+        logger.info("Backfilled shipping_invoice_approved_at for existing rows")
+    except ProgrammingError:
+        logger.info("Shipping invoice approval backfill skipped")
 
 app = FastAPI(
     title="Exim TMS API",

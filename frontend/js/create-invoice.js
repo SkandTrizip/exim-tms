@@ -78,10 +78,172 @@ function clearIrnField() {
     if (irnInput) irnInput.value = '';
 }
 
+function clearZohoFields() {
+    const zohoNo = document.getElementById('zoho_invoice_number');
+    const zohoDate = document.getElementById('zoho_invoice_date');
+    if (zohoNo) zohoNo.value = '';
+    if (zohoDate) zohoDate.value = '';
+}
+
+function applyZohoFieldsFromInvoice(invData) {
+    const zohoNo = document.getElementById('zoho_invoice_number');
+    const zohoDate = document.getElementById('zoho_invoice_date');
+    if (zohoNo) zohoNo.value = (invData?.zoho_invoice_number || '').trim();
+    if (zohoDate) zohoDate.value = invData?.zoho_invoice_date || '';
+}
+
+function updateInvoiceStatusPill() {
+    const pill = document.getElementById('invoiceStatusPill');
+    if (!pill) return;
+    if (hasSavedInvoice) {
+        pill.textContent = 'Recorded';
+        pill.className = 'ci-status-pill ci-status-pill--recorded';
+    } else {
+        pill.textContent = 'Pending';
+        pill.className = 'ci-status-pill ci-status-pill--pending';
+    }
+}
+
+function escapeHtml(text) {
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function formatPreviewMoney(amount, currencyLabel) {
+    const n = Number(amount);
+    const safe = Number.isFinite(n) ? n : 0;
+    const formatted = new Intl.NumberFormat('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(safe);
+    const sym = (currencyLabel || 'INR').toUpperCase() === 'USD' ? '$' : '₹';
+    return `${sym}${formatted}`;
+}
+
+function buildRatesPreviewParams() {
+    const params = new URLSearchParams();
+    params.set('item_type', getSelectedItemType());
+    const cm = getSelectedCurrencyMode();
+    if (cm) params.set('currency_mode', cm);
+    if (getSelectedItemType() === 'additional') {
+        const docId = getSelectedAdditionalDocId();
+        if (docId) params.set('additional_doc_id', String(docId));
+    }
+    const roe = getManualUsdRoe();
+    if (roe != null) params.set('usd_roe', String(roe));
+    return params;
+}
+
+function zohoItemDescriptionCell(itemDescription, chargeDescription) {
+    const item = (itemDescription || '').trim();
+    const charge = (chargeDescription || '').trim();
+    const otherMatch = /^Other Charges \((.+)\)$/i.exec(item);
+    if (otherMatch) {
+        return (
+            `<span class="ci-zoho-item-title">${escapeHtml('Other Charges')}</span>` +
+            `<div class="ci-zoho-item-sub">${escapeHtml(otherMatch[1])}</div>`
+        );
+    }
+    const title = escapeHtml(item || charge || 'Charge');
+    if (charge && charge !== item) {
+        return (
+            `<span class="ci-zoho-item-title">${title}</span>` +
+            `<div class="ci-zoho-item-sub">${escapeHtml(charge)}</div>`
+        );
+    }
+    return `<span class="ci-zoho-item-title">${title}</span>`;
+}
+
+function renderZohoBookingPreview(data) {
+    const wrap = document.getElementById('zohoPreviewTableWrap');
+    const body = document.getElementById('zohoPreviewTableBody');
+    const totalsEl = document.getElementById('zohoPreviewTotals');
+    const empty = document.getElementById('zohoPreviewEmpty');
+
+    if (!wrap || !body || !totalsEl || !empty) return;
+
+    wrap.hidden = true;
+    totalsEl.hidden = true;
+    empty.hidden = true;
+    body.innerHTML = '';
+
+    if (!data || data.error) {
+        empty.hidden = false;
+        empty.textContent = data?.error || 'Line items could not be loaded.';
+        return;
+    }
+
+    if (data.roe_required) {
+        empty.hidden = false;
+        empty.textContent = 'Enter USD ROE above to preview USD charge lines for Zoho booking.';
+        return;
+    }
+
+    const lines = data.lines || [];
+    const itemType = getSelectedItemType();
+    if (itemType === 'additional' && !getSelectedAdditionalDocId()) {
+        empty.hidden = false;
+        empty.textContent = 'Select an Additional Invoice Ref to preview line items.';
+        return;
+    }
+
+    if (!lines.length) {
+        empty.hidden = false;
+        empty.textContent = 'No billable charge lines for this invoice selection.';
+        return;
+    }
+
+    const currencyLabel = data.currency_label || 'INR';
+    const gstApplicable = data.gst_applicable !== false;
+
+    body.innerHTML = lines
+        .map((line) => {
+            const lineCurr = (line.currency || currencyLabel).toUpperCase();
+            const igstPct = line.igst_percent ?? 0;
+            const igstCell = gstApplicable
+                ? `${formatPreviewMoney(line.igst_amount, lineCurr)} (${igstPct}%)`
+                : '—';
+            return `<tr>
+                <td>${line.index}</td>
+                <td>${zohoItemDescriptionCell(line.item_description, line.charge_description)}</td>
+                <td>${escapeHtml(line.hsn_sac || '—')}</td>
+                <td>${escapeHtml(line.qty_label || String(line.quantity ?? ''))}</td>
+                <td>${formatPreviewMoney(line.rate, lineCurr)}</td>
+                <td>${igstCell}</td>
+                <td>${formatPreviewMoney(line.taxable_amount, lineCurr)}</td>
+            </tr>`;
+        })
+        .join('');
+
+    const totals = data.totals || {};
+    totalsEl.innerHTML = `
+        <div class="ci-zoho-totals-row">
+            <span>Total taxable (ex-GST)</span>
+            <span>${formatPreviewMoney(totals.taxable, currencyLabel)}</span>
+        </div>
+        <div class="ci-zoho-totals-row">
+            <span>${gstApplicable ? 'IGST' : 'GST (not applicable)'}</span>
+            <span>${gstApplicable ? formatPreviewMoney(totals.igst, currencyLabel) : '—'}</span>
+        </div>
+        <div class="ci-zoho-totals-row ci-zoho-totals-row--grand">
+            <span>Net payable (incl. GST)</span>
+            <span>${formatPreviewMoney(totals.grand_total, currencyLabel)}</span>
+        </div>
+    `;
+
+    wrap.hidden = false;
+    totalsEl.hidden = false;
+}
+
 async function prepareNewAdditionalInvoiceForm() {
     hasSavedInvoice = false;
     clearInvoiceNumberFields();
     clearIrnField();
+    clearZohoFields();
+    updateInvoiceStatusPill();
     await fetchNextInvoiceNumber(true);
 }
 
@@ -167,7 +329,6 @@ document.addEventListener('DOMContentLoaded', async function () {
     document.getElementById('invoice_item_type').addEventListener('change', async function () {
         syncInvoiceCurrencyModeVisibility();
         await refreshInvoiceDetailsForSelection();
-        await fetchInvoiceRatesPreview();
     });
 
     const currencyModeEl = document.getElementById('invoice_currency_mode');
@@ -175,7 +336,15 @@ document.addEventListener('DOMContentLoaded', async function () {
         currencyModeEl.addEventListener('change', async function () {
             syncInvoiceCurrencyModeVisibility();
             await refreshInvoiceDetailsForSelection();
-            await fetchInvoiceRatesPreview();
+        });
+    }
+
+    const usdRoeEl = document.getElementById('invoice_usd_roe');
+    if (usdRoeEl) {
+        let roeTimer = null;
+        usdRoeEl.addEventListener('input', function () {
+            clearTimeout(roeTimer);
+            roeTimer = setTimeout(() => fetchInvoiceRatesPreview(), 400);
         });
     }
 });
@@ -254,6 +423,7 @@ async function refreshUsdRoeFromApi({ onlyIfEmpty = false } = {}) {
         const rate = parseFloat(data?.rate);
         if (Number.isFinite(rate) && rate > 0) {
             input.value = String(Math.round(rate * 100) / 100);
+            await fetchInvoiceRatesPreview();
         }
     } catch (err) {
         console.warn('USD ROE API refresh failed:', err);
@@ -278,6 +448,8 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
             const enquiry = await enquiryRes.json();
             document.getElementById('job_no_val').textContent = enquiry.enquiry_number;
             document.getElementById('job_date_val').textContent = new Date(enquiry.created_at).toLocaleDateString();
+            const summaryJob = document.getElementById('summaryJobNo');
+            if (summaryJob) summaryJob.textContent = enquiry.enquiry_number || '—';
         }
 
         if (statusRes.ok) {
@@ -290,6 +462,13 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
                 document.getElementById('dest_val').textContent = status.final_destination || '---';
                 document.getElementById('vessel_val').textContent = status.vessel || '---';
                 document.getElementById('voyage_val').textContent = status.voyage || '---';
+                const vesselShort = [status.vessel, status.voyage].filter(Boolean).join(' / ');
+                const summaryVessel = document.getElementById('summaryVessel');
+                if (summaryVessel) summaryVessel.textContent = vesselShort || '—';
+                const summaryOrigin = document.getElementById('summaryOrigin');
+                const summaryDest = document.getElementById('summaryDestination');
+                if (summaryOrigin) summaryOrigin.textContent = status.port_of_origin || '—';
+                if (summaryDest) summaryDest.textContent = status.final_destination || '—';
                 document.getElementById('etd_val').textContent = status.etd ? new Date(status.etd).toLocaleDateString() : '---';
                 document.getElementById('eta_val').textContent = status.eta ? new Date(status.eta).toLocaleDateString() : '---';
                 const shipperInv = (status.si_number || '').trim();
@@ -303,7 +482,10 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
             const quotes = await quotesRes.json();
             if (quotes && quotes.length > 0) {
                 const acceptedQuote = quotes.find(q => q.status === 'accepted') || quotes[0];
-                document.getElementById('incoterm_val').textContent = acceptedQuote.incoterm || '---';
+                const incoterm = acceptedQuote.incoterm || '---';
+                document.getElementById('incoterm_val').textContent = incoterm;
+                const summaryIncoterm = document.getElementById('summaryIncoterm');
+                if (summaryIncoterm) summaryIncoterm.textContent = incoterm;
             }
         }
 
@@ -332,6 +514,8 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
                 // Customer Name, Adrs & GST (Origin)
                 // Use clean company name (strip branch suffix) on invoice
                 const invoiceCustomerName = stripBranchSuffix(origin.unique_client_name || master.client_name);
+                const summaryCustomer = document.getElementById('summaryCustomer');
+                if (summaryCustomer) summaryCustomer.textContent = invoiceCustomerName || '—';
                 document.getElementById('customer_info').innerHTML = `
                     <strong>${invoiceCustomerName}</strong><br>
                     ${origin.office_address}, ${origin.office_location}<br>
@@ -352,8 +536,6 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
 
         await loadAdditionalInvoiceDocs(presetAdditionalDocId);
         await refreshInvoiceDetailsForSelection();
-
-        await fetchInvoiceRatesPreview();
     } catch (error) {
         console.error('Error fetching data:', error);
     }
@@ -427,6 +609,7 @@ async function refreshInvoiceDetailsForSelection() {
     // New additional invoice (no doc selected yet): never reuse main invoice number/IRN.
     if (itemType === 'additional' && !params.get('additional_doc_id')) {
         await prepareNewAdditionalInvoiceForm();
+        await fetchInvoiceRatesPreview();
         return;
     }
 
@@ -465,6 +648,7 @@ async function refreshInvoiceDetailsForSelection() {
         if (invData.payment_due_date) document.getElementById('payment_due_date').value = invData.payment_due_date;
         if (invData.irn) document.getElementById('irn_val').value = invData.irn;
         else clearIrnField();
+        applyZohoFieldsFromInvoice(invData);
         const roeInput = document.getElementById('invoice_usd_roe');
         if (roeInput) {
             const savedRoe = invData.usd_roe != null ? Number(invData.usd_roe) : NaN;
@@ -472,34 +656,52 @@ async function refreshInvoiceDetailsForSelection() {
                 roeInput.value = String(Math.round(savedRoe * 100) / 100);
             }
         }
-        return;
+    } else {
+        // No saved invoice for this selection.
+        clearZohoFields();
+        if (itemType === 'additional') {
+            await prepareNewAdditionalInvoiceForm();
+        } else {
+            clearIrnField();
+            await fetchNextInvoiceNumber(false);
+        }
     }
 
-    // No saved invoice for this selection.
-    // Additional invoices must always get a fresh LPE number and an empty IRN.
-    if (itemType === 'additional') {
-        await prepareNewAdditionalInvoiceForm();
-        return;
-    }
-
-    clearIrnField();
-    await fetchNextInvoiceNumber(false);
+    updateInvoiceStatusPill();
+    await fetchInvoiceRatesPreview();
 }
 
 async function fetchInvoiceRatesPreview() {
+    const loading = document.getElementById('zohoPreviewLoading');
+    if (loading) loading.hidden = false;
     try {
-        const params = new URLSearchParams();
-        const cm = getSelectedCurrencyMode();
-        if (cm) params.set('currency_mode', cm);
-        const qs = params.toString();
+        const params = buildRatesPreviewParams();
         const res = await fetch(
-            `${CONFIG.API_URL}/api/invoice/rates-preview/${enquiryId}${qs ? `?${qs}` : ''}`
+            `${CONFIG.API_URL}/api/invoice/rates-preview/${enquiryId}?${params.toString()}`
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+            let detail = 'Could not load line items.';
+            try {
+                const errBody = await res.json();
+                if (errBody?.detail) {
+                    detail = typeof errBody.detail === 'string'
+                        ? errBody.detail
+                        : JSON.stringify(errBody.detail);
+                }
+            } catch (_) { /* ignore */ }
+            applyInvoiceRatesPreview(null);
+            renderZohoBookingPreview({ error: detail });
+            return;
+        }
         const data = await res.json();
         applyInvoiceRatesPreview(data);
+        renderZohoBookingPreview(data);
     } catch (err) {
         console.warn('Invoice rates preview failed:', err);
+        applyInvoiceRatesPreview(null);
+        renderZohoBookingPreview({ error: 'Network error while loading line items.' });
+    } finally {
+        if (loading) loading.hidden = true;
     }
 }
 
@@ -533,6 +735,11 @@ function applyInvoiceRatesPreview(data) {
                 `Using <strong>accepted quote</strong> client rates (${count} billable charge${count === 1 ? '' : 's'}).` +
                 roeNote +
                 dualNote;
+        } else if (data.roe_required) {
+            banner.hidden = false;
+            banner.innerHTML =
+                '<i class="fas fa-info-circle" aria-hidden="true"></i> ' +
+                'USD invoice: enter <strong>USD ROE</strong> to calculate charge lines for Zoho and the tax PDF.';
         } else {
             banner.hidden = true;
         }
@@ -697,7 +904,9 @@ async function recordInvoice() {
                 ? 'USD invoice (USD charge lines only)'
                 : (currencyMode === 'inr' && isDualInvoicingClient()
                     ? 'INR invoice (INR charge lines only)'
-                    : 'Main invoice'))
+                    : 'Main invoice')),
+        zoho_invoice_number: (document.getElementById('zoho_invoice_number')?.value || '').trim() || null,
+        zoho_invoice_date: (document.getElementById('zoho_invoice_date')?.value || '').trim() || null,
     };
 
     // Ensure dates are valid
@@ -731,6 +940,7 @@ async function recordInvoice() {
 
         if (response.ok) {
             hasSavedInvoice = true;
+            updateInvoiceStatusPill();
             if (data.invoice_number) {
                 setBaseInvoiceNumber(data.invoice_number);
                 const invInput = document.getElementById('invoice_number');
