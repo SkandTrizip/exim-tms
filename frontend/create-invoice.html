@@ -70,8 +70,9 @@
             border-radius: 6px;
             border: 1px solid #e2e8f0;
             min-height: 36px;
-            display: flex;
-            align-items: center;
+            display: block;
+            line-height: 1.5;
+            word-break: break-word;
         }
 
         .manual-input {
@@ -159,74 +160,71 @@
                     <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Prefix details (read-only)</h3>
                 </div>
 
-                <div class="invoice-grid ci-prefix-grid">
-                    <!-- Column 1 -->
-                    <div>
-                        <div class="form-row">
-                            <span class="field-label">Customer Name, Adrs & GST</span>
-                            <div class="field-value" id="customer_info">Loading...</div>
+                <div class="ci-prefix-layout">
+                    <div class="ci-prefix-addresses">
+                        <div class="ci-address-card">
+                            <span class="field-label">Customer Name, Adrs &amp; GST</span>
+                            <div class="field-value field-value--prose" id="customer_info">Loading…</div>
                         </div>
-                        <div class="form-row">
-                            <span class="field-label">Shipper Name & Adrs</span>
-                            <div class="field-value" id="shipper_info">Loading...</div>
+                        <div class="ci-address-card">
+                            <span class="field-label">Shipper Name &amp; Adrs</span>
+                            <div class="field-value field-value--prose" id="shipper_info">Loading…</div>
                         </div>
-                        <div class="form-row">
+                    </div>
+                    <div class="ci-prefix-meta-grid">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Consignee</span>
                             <div class="field-value" id="consignee_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Port of Origin</span>
                             <div class="field-value" id="origin_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Final Destination</span>
                             <div class="field-value" id="dest_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Vessel</span>
                             <div class="field-value" id="vessel_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Voyage</span>
                             <div class="field-value" id="voyage_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">ETD</span>
                             <div class="field-value" id="etd_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">ETA</span>
                             <div class="field-value" id="eta_val">-</div>
                         </div>
-                        <div class="form-row">
-                            <span class="field-label">Shipper Invoice No</span>
-                            <div class="field-value" id="shipper_inv_no">-</div>
-                        </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Incoterm</span>
                             <div class="field-value" id="incoterm_val">-</div>
                         </div>
-                    </div>
-
-                    <!-- Column 2 -->
-                    <div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
+                            <span class="field-label">Shipper Invoice No</span>
+                            <div class="field-value" id="shipper_inv_no">-</div>
+                        </div>
+                        <div class="ci-meta-cell">
                             <span class="field-label">Customer Code</span>
                             <div class="field-value" id="customer_code_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Customer Invoice No</span>
                             <div class="field-value" id="customer_invoice_no" title="From Shipper Invoice No. on Upload &amp; Track">---</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Job No</span>
                             <div class="field-value job-no" id="job_no_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Job Date</span>
                             <div class="field-value" id="job_date_val">-</div>
                         </div>
-                        <div class="form-row">
+                        <div class="ci-meta-cell">
                             <span class="field-label">Master Number</span>
                             <div class="field-value" id="master_no_val">-</div>
                         </div>

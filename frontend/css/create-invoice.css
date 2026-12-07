@@ -1,33 +1,118 @@
 /* Create Invoice — summary, prefix, inputs, Zoho booking preview */
 
 body.create-invoice-page main .container {
-    max-width: 1280px;
+    max-width: min(1440px, calc(100vw - 48px));
 }
 
-body.create-invoice-page:not(.embedded-mode) .invoice-grid.ci-prefix-grid {
+.ci-prefix-layout {
+    padding: 24px 28px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
+.ci-prefix-addresses {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 28px 40px;
-    padding: 28px 32px;
+    gap: 20px 24px;
 }
 
-body.create-invoice-page:not(.embedded-mode) .ci-prefix-grid .form-row {
-    grid-template-columns: minmax(180px, 240px) 1fr;
-    align-items: start;
-    gap: 20px;
-    padding: 12px 0;
-}
-
-body.create-invoice-page:not(.embedded-mode) .ci-prefix-grid .field-value {
-    align-items: flex-start;
-    min-height: 0;
-    line-height: 1.5;
-    white-space: normal;
-}
-
-@media (min-width: 1200px) {
-    body.create-invoice-page:not(.embedded-mode) .invoice-grid.ci-prefix-grid {
-        gap: 32px 56px;
+@media (max-width: 900px) {
+    .ci-prefix-addresses {
+        grid-template-columns: 1fr;
     }
+}
+
+.ci-address-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ci-address-card .field-label {
+    display: block;
+}
+
+.field-value--prose {
+    padding: 14px 16px;
+    min-height: 0;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.ci-party-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--navy-900, #0f172a);
+    margin-bottom: 8px;
+    line-height: 1.35;
+}
+
+.ci-party-lines {
+    color: var(--navy-800, #1e293b);
+    margin-bottom: 8px;
+}
+
+.ci-party-meta {
+    font-size: 12px;
+    color: var(--text-secondary, #475569);
+    padding-top: 8px;
+    border-top: 1px dashed #e2e8f0;
+}
+
+.ci-party-meta-label {
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 10px;
+    color: var(--text-tertiary, #64748b);
+    margin-right: 6px;
+}
+
+.ci-prefix-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px 20px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-light, #e2e8f0);
+}
+
+@media (max-width: 1100px) {
+    .ci-prefix-meta-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .ci-prefix-meta-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .ci-prefix-meta-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.ci-meta-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.ci-meta-cell .field-label {
+    display: block;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-tertiary, #64748b);
+}
+
+.ci-meta-cell .field-value {
+    min-height: 0;
 }
 
 .ci-page-header {

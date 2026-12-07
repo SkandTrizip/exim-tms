@@ -112,6 +112,19 @@ function escapeHtml(text) {
         .replace(/"/g, '&quot;');
 }
 
+function renderPartyAddressHtml(name, addressLine, gstNo = '') {
+    const gst = (gstNo || '').trim();
+    const gstBlock = gst
+        ? `<div class="ci-party-meta"><span class="ci-party-meta-label">GST</span>${escapeHtml(gst)}</div>`
+        : '';
+    const addr = (addressLine || '').trim() || '—';
+    return (
+        `<div class="ci-party-name">${escapeHtml((name || '').trim() || '—')}</div>` +
+        `<div class="ci-party-lines">${escapeHtml(addr)}</div>` +
+        gstBlock
+    );
+}
+
 function formatPreviewMoney(amount, currencyLabel) {
     const n = Number(amount);
     const safe = Number.isFinite(n) ? n : 0;
@@ -516,17 +529,23 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
                 const invoiceCustomerName = stripBranchSuffix(origin.unique_client_name || master.client_name);
                 const summaryCustomer = document.getElementById('summaryCustomer');
                 if (summaryCustomer) summaryCustomer.textContent = invoiceCustomerName || '—';
-                document.getElementById('customer_info').innerHTML = `
-                    <strong>${invoiceCustomerName}</strong><br>
-                    ${origin.office_address}, ${origin.office_location}<br>
-                    GST: ${origin.gst_no}
-                `;
+                const customerAddress = [origin.office_address, origin.office_location]
+                    .filter(Boolean)
+                    .join(', ');
+                document.getElementById('customer_info').innerHTML = renderPartyAddressHtml(
+                    invoiceCustomerName,
+                    customerAddress,
+                    origin.gst_no
+                );
 
                 // Shipper Name & Adrs (Master branch — keeps the specific branch name)
-                document.getElementById('shipper_info').innerHTML = `
-                    <strong>${master.client_name}</strong><br>
-                    ${master.office_address}, ${master.office_location}
-                `;
+                const shipperAddress = [master.office_address, master.office_location]
+                    .filter(Boolean)
+                    .join(', ');
+                document.getElementById('shipper_info').innerHTML = renderPartyAddressHtml(
+                    master.client_name,
+                    shipperAddress
+                );
 
                 document.getElementById('customer_code_val').textContent = master.client_code;
 
