@@ -762,12 +762,22 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
 
                 calculateDueDate();
             }
+        } else {
+            document.getElementById('customer_info').textContent = 'Could not load client (check login and API).';
+            document.getElementById('shipper_info').textContent = '—';
         }
 
         await loadAdditionalInvoiceDocs(presetAdditionalDocId);
         await refreshInvoiceDetailsForSelection();
     } catch (error) {
         console.error('Error fetching data:', error);
+        const cust = document.getElementById('customer_info');
+        const ship = document.getElementById('shipper_info');
+        if (cust?.textContent?.includes('Loading')) cust.textContent = 'Failed to load — see browser console.';
+        if (ship?.textContent?.includes('Loading')) ship.textContent = '—';
+        if (typeof showModal === 'function') {
+            showModal('Could not load invoice data', 'Refresh the page. If this continues, confirm the API is running.', 'error');
+        }
     }
 }
 
@@ -1176,10 +1186,9 @@ async function recordInvoice() {
             if (data.zoho_book_queued) {
                 setTimeout(() => refreshInvoiceDetailsForSelection(), 4500);
             }
-                setBaseInvoiceNumber(data.invoice_number);
-                const invInput = document.getElementById('invoice_number');
-                if (invInput) invInput.readOnly = true;
-            }
+            setBaseInvoiceNumber(data.invoice_number);
+            const invInput = document.getElementById('invoice_number');
+            if (invInput) invInput.readOnly = true;
             const hasIrn = !!(invoiceData.irn && String(invoiceData.irn).trim());
             const hasInvoiceNo = !!(data.invoice_number && String(data.invoice_number).trim());
             if (typeof notifyFinanceParentRefresh === 'function') {
