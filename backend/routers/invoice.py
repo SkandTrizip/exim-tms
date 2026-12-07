@@ -21,6 +21,7 @@ import datetime
 import os
 from backend.utils.logger import logger
 from backend.utils.hsn_sac import igst_percent_for_charge, resolve_hsn_sac
+from backend.utils.zoho_charge_items import zoho_display_description as _zoho_display_description
 from backend.utils.invoice_payment import is_payment_received
 from backend.utils.invoice_bank import normalize_bank_account_key, pdf_bank_section_html
 from backend.utils.pdf_text import pdf_paragraph_markup
@@ -253,17 +254,6 @@ def get_invoice_details(
         # Better to return null so frontend knows to show empty form
         return None
     return invoice
-
-
-def _zoho_display_description(description: str) -> str:
-    """Line item title as booked in Zoho Books (freight vs other charges)."""
-    desc = (description or "Charge").strip()
-    lower = desc.lower()
-    if "ocean freight" in lower or lower == "air freight":
-        return desc
-    if lower.startswith("other charges"):
-        return desc
-    return f"Other Charges ({desc})"
 
 
 def _client_gst_applicable_for_enquiry(db: Session, enquiry_id: int) -> bool:
