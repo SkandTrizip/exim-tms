@@ -270,6 +270,18 @@ function renderFinanceActionCell(e, subView, completionTab = 'pending') {
 
 function renderFinanceDrawerActionBtn(mode, id, { primary = true, icon, label, title } = {}, modalOptions = null) {
     const btnClass = primary ? 'btn-primary' : 'btn-secondary';
+    if (mode === 'finance-invoice') {
+        const params = new URLSearchParams({ enquiry_id: String(id) });
+        if (modalOptions && typeof modalOptions === 'object') {
+            if (modalOptions.item_type) params.set('item_type', String(modalOptions.item_type));
+            if (modalOptions.additional_doc_id != null && modalOptions.additional_doc_id !== '') {
+                params.set('additional_doc_id', String(modalOptions.additional_doc_id));
+            }
+            if (modalOptions.currency_mode) params.set('currency_mode', String(modalOptions.currency_mode));
+        }
+        const href = `/create-invoice?${params.toString()}`;
+        return `<button type="button" class="btn ${btnClass} table-tool-btn finance-row-action-btn" onclick="window.location.href='${escapeAttr(href)}'" title="${escapeAttr(title || label)}"><i class="fas fa-${icon}"></i> ${escapeHtml(label)}</button>`;
+    }
     const optsEncoded = modalOptions ? btoa(unescape(encodeURIComponent(JSON.stringify(modalOptions)))) : '';
     const onclick = optsEncoded
         ? `openActionModal('${mode}', ${id}, null, '${optsEncoded}')`

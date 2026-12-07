@@ -92,7 +92,7 @@
     </style>
 </head>
 
-<body>
+<body class="create-invoice-page">
     <header>
         <div class="container">
             <div class="header-content">
@@ -120,15 +120,9 @@
     <main>
         <div class="container">
             <div class="ci-page-header">
-                <div>
-                    <button type="button" class="btn btn-secondary" onclick="goBack()" style="margin-bottom: 12px;">
-                        <i class="fas fa-arrow-left"></i> Back to Finance
-                    </button>
-                    <h1 style="font-size: 28px; color: var(--navy-800); margin: 0 0 8px;">
-                        <i class="fas fa-file-invoice" style="color: var(--primary);"></i> Create Logistics Invoice
-                    </h1>
-                    <p style="color: var(--text-secondary); margin: 0;">Review shipment details, enter IRN &amp; Zoho refs, then record the tax invoice.</p>
-                </div>
+                <button type="button" class="btn btn-secondary" onclick="goBack()">
+                    <i class="fas fa-arrow-left"></i> Back to Finance
+                </button>
                 <span id="invoiceStatusPill" class="ci-status-pill ci-status-pill--pending" role="status">Pending</span>
             </div>
 
@@ -165,7 +159,7 @@
                     <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Prefix details (read-only)</h3>
                 </div>
 
-                <div class="invoice-grid">
+                <div class="invoice-grid ci-prefix-grid">
                     <!-- Column 1 -->
                     <div>
                         <div class="form-row">

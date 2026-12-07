@@ -165,6 +165,21 @@ function hideEmbeddedDrawerBackButtons() {
 /**
  * Common back button logic — no-op inside drawer iframes (avoids loading dashboard in the panel).
  */
+function openCreateInvoicePage(enquiryId, options = null) {
+    const params = new URLSearchParams({ enquiry_id: String(enquiryId) });
+    const o = options && typeof options === 'object' ? options : null;
+    if (o) {
+        if (o.item_type) params.set('item_type', String(o.item_type));
+        if (o.additional_doc_id != null && o.additional_doc_id !== '') {
+            params.set('additional_doc_id', String(o.additional_doc_id));
+        }
+        if (o.currency_mode) params.set('currency_mode', String(o.currency_mode));
+    }
+    window.location.href = `/create-invoice?${params.toString()}`;
+}
+
+window.openCreateInvoicePage = openCreateInvoicePage;
+
 function goBack() {
     if (isEmbeddedDrawer()) return;
 

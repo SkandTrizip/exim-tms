@@ -618,6 +618,24 @@ window.openActionModal = async function openActionModal(mode, enquiryId, quoteSt
 
     const loadId = ++actionModalLoadId;
     actionModalState = { mode, enquiryId, enquiry: null, options: parsedOptions || null };
+
+    if (mode === 'finance-invoice' && enquiryId) {
+        if (typeof openCreateInvoicePage === 'function') {
+            openCreateInvoicePage(enquiryId, parsedOptions);
+        } else {
+            const params = new URLSearchParams({ enquiry_id: String(enquiryId) });
+            if (parsedOptions) {
+                if (parsedOptions.item_type) params.set('item_type', String(parsedOptions.item_type));
+                if (parsedOptions.additional_doc_id != null) {
+                    params.set('additional_doc_id', String(parsedOptions.additional_doc_id));
+                }
+                if (parsedOptions.currency_mode) params.set('currency_mode', String(parsedOptions.currency_mode));
+            }
+            window.location.href = `/create-invoice?${params.toString()}`;
+        }
+        return;
+    }
+
     titleEl.textContent = copy.title;
     subtitleEl.textContent = copy.subtitle;
     bindPrimaryAction(mode);
@@ -706,17 +724,6 @@ window.openActionModal = async function openActionModal(mode, enquiryId, quoteSt
     if (mode === 'finance-payment' && enquiryId) {
         bodyEl.className = 'action-modal-body action-modal-body-iframe';
         bodyEl.innerHTML = renderIframeSection(`/finance-details?enquiry_id=${enquiryId}&embedded=1`);
-        return;
-    }
-
-    if (mode === 'finance-invoice' && enquiryId) {
-        bodyEl.className = 'action-modal-body action-modal-body-iframe';
-        const o = (actionModalState && actionModalState.options) ? actionModalState.options : null;
-        const params = new URLSearchParams({ enquiry_id: String(enquiryId), embedded: '1' });
-        if (o && o.item_type) params.set('item_type', String(o.item_type));
-        if (o && o.additional_doc_id) params.set('additional_doc_id', String(o.additional_doc_id));
-        if (o && o.currency_mode) params.set('currency_mode', String(o.currency_mode));
-        bodyEl.innerHTML = renderIframeSection(`/create-invoice?${params.toString()}`);
         return;
     }
 
