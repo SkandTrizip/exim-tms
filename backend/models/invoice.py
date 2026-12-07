@@ -16,6 +16,12 @@ class Invoice(Base):
     irn = Column(String, nullable=True)
     zoho_invoice_number = Column(String, nullable=True)
     zoho_invoice_date = Column(Date, nullable=True)
+    zoho_books_invoice_id = Column(String, nullable=True, index=True)
+    zoho_sync_status = Column(String, nullable=True)
+    zoho_sync_error = Column(String, nullable=True)
+    zoho_synced_at = Column(DateTime, nullable=True)
+    zoho_credit_note_id = Column(String, nullable=True)
+    zoho_credit_note_number = Column(String, nullable=True)
     # 'all'/'main' -> main invoice, 'additional' -> additional invoice
     item_type = Column(String, default="all")
     # For dual_usd_inr clients: 'usd' | 'inr' on main invoices; null on standard clients

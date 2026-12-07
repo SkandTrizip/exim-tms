@@ -37,6 +37,7 @@ class ClientMaster(Base):
     payment_terms = Column(String) # Fixed: Against BL, Credit
     credit_amount = Column(Float, nullable=True)
     credit_period = Column(Integer, nullable=True) # Days
+    zoho_customer_id = Column(String, nullable=True)
     
     # Tracking
     created_by = Column(String)

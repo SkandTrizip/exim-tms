@@ -47,11 +47,31 @@ ZOHO_REFRESH_TOKEN = (os.getenv("ZOHO_REFRESH_TOKEN") or "").strip()
 ZOHO_BOOKS_ORG_ID = (os.getenv("ZOHO_BOOKS_ORG_ID") or "").strip()
 ZOHO_ACCOUNTS_URL = (os.getenv("ZOHO_ACCOUNTS_URL") or "https://accounts.zoho.in").strip()
 ZOHO_API_BASE = (os.getenv("ZOHO_API_BASE") or "https://www.zohoapis.in/books/v3").strip()
+# Payables (shipping / overhead → Zoho Bills). Off by default; set ZOHO_PAYABLES_ENABLED=true to turn on.
+ZOHO_PAYABLES_ENABLED = (os.getenv("ZOHO_PAYABLES_ENABLED") or "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+# Receivables (client invoices → Zoho Invoices). On by default when OAuth is set.
+ZOHO_RECEIVABLES_ENABLED = (os.getenv("ZOHO_RECEIVABLES_ENABLED") or "true").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+ZOHO_AUTO_BOOK_INVOICES = (os.getenv("ZOHO_AUTO_BOOK_INVOICES") or "true").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 ZOHO_AUTO_BOOK_BILLS = (os.getenv("ZOHO_AUTO_BOOK_BILLS") or "").strip().lower() in (
     "1",
     "true",
     "yes",
 )
+# Zoho Invoice LR custom field (optional; same value as Books reference_number from tracking master_number)
+ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID = (os.getenv("ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID") or "").strip()
+ZOHO_INVOICE_LR_NO_FIELD_LABEL = (os.getenv("ZOHO_INVOICE_LR_NO_FIELD_LABEL") or "LR No.").strip()
 _zoho_utr_poll = (os.getenv("ZOHO_UTR_POLL_INTERVAL_MINUTES") or "").strip()
 try:
     ZOHO_UTR_POLL_INTERVAL_MINUTES = max(0, int(_zoho_utr_poll)) if _zoho_utr_poll else 0

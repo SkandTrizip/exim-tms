@@ -9,8 +9,11 @@ import requests
 
 from backend.config import (
     ZOHO_ACCOUNTS_URL,
+    ZOHO_BOOKS_ORG_ID,
     ZOHO_CLIENT_ID,
     ZOHO_CLIENT_SECRET,
+    ZOHO_PAYABLES_ENABLED,
+    ZOHO_RECEIVABLES_ENABLED,
     ZOHO_REFRESH_TOKEN,
 )
 from backend.utils.logger import logger
@@ -24,6 +27,24 @@ def zoho_is_configured() -> bool:
         ZOHO_CLIENT_ID
         and ZOHO_CLIENT_SECRET
         and ZOHO_REFRESH_TOKEN
+    )
+
+
+def zoho_payables_enabled() -> bool:
+    """True when payables → Zoho Bills sync is allowed (feature flag + OAuth + org)."""
+    return bool(
+        ZOHO_PAYABLES_ENABLED
+        and zoho_is_configured()
+        and ZOHO_BOOKS_ORG_ID
+    )
+
+
+def zoho_receivables_enabled() -> bool:
+    """True when receivables → Zoho Invoices sync is allowed."""
+    return bool(
+        ZOHO_RECEIVABLES_ENABLED
+        and zoho_is_configured()
+        and ZOHO_BOOKS_ORG_ID
     )
 
 

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, Query
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models.enquiry import Enquiry
@@ -25,6 +25,8 @@ from backend.utils.zoho_charge_items import zoho_display_description as _zoho_di
 from backend.utils.invoice_payment import is_payment_received
 from backend.utils.invoice_bank import normalize_bank_account_key, pdf_bank_section_html
 from backend.utils.pdf_text import pdf_paragraph_markup
+from backend.config import ZOHO_AUTO_BOOK_INVOICES, ZOHO_RECEIVABLES_ENABLED
+from backend.services.zoho_background import push_tms_invoice_to_zoho_async
 
 router = APIRouter(prefix="/invoice", tags=["Invoice"])
 
@@ -86,7 +88,11 @@ def next_invoice_number_endpoint(
 
 
 @router.post("/record")
-def record_invoice(invoice: InvoiceCreate, db: Session = Depends(get_db)):
+def record_invoice(
+    invoice: InvoiceCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     logger.info(f"Recording invoice for enquiry ID {invoice.enquiry_id}")
     try:
         item_type = (invoice.item_type or "all").strip().lower()
@@ -199,11 +205,20 @@ def record_invoice(invoice: InvoiceCreate, db: Session = Depends(get_db)):
 
         db.commit()
         db.refresh(new_invoice)
+        if (
+            ZOHO_RECEIVABLES_ENABLED
+            and ZOHO_AUTO_BOOK_INVOICES
+            and new_invoice.id
+        ):
+            background_tasks.add_task(push_tms_invoice_to_zoho_async, new_invoice.id)
         logger.info(f"Successfully recorded invoice {allocated_number} with ID {new_invoice.id}")
         return {
             "message": "Invoice recorded successfully",
             "id": new_invoice.id,
             "invoice_number": allocated_number,
+            "zoho_book_queued": bool(
+                ZOHO_RECEIVABLES_ENABLED and ZOHO_AUTO_BOOK_INVOICES
+            ),
         }
     except HTTPException:
         raise

@@ -1,0 +1,386 @@
+"""Push TMS client invoices to Zoho Books (Accounts Receivable)."""
+
+from __future__ import annotations
+
+import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy.orm import Session
+
+from backend.models.enquiry import Enquiry
+from backend.models.invoice import Invoice
+from backend.models.quote import Quote
+from backend.models.shipment_status import ShipmentStatus
+from backend.services import zoho_books_client
+from backend.services.zoho_token_service import zoho_is_configured, zoho_receivables_enabled
+from backend.utils.client_utils import strip_branch_suffix
+from backend.utils.logger import logger
+
+
+def format_receivable_invoice_notes(
+    *,
+    origin: Optional[str] = None,
+    destination: Optional[str] = None,
+    vessel: Optional[str] = None,
+    reference_number: Optional[str] = None,
+    master_number: Optional[str] = None,
+) -> str:
+    """Zoho AR invoice notes: Origin to Destination, Vessel, Reference Number."""
+    segments: list[str] = []
+    o = (origin or "").strip()
+    d = (destination or "").strip()
+    if o and d:
+        segments.append(f"{o} to {d}")
+    elif o:
+        segments.append(o)
+    elif d:
+        segments.append(d)
+
+    v = (vessel or "").strip()
+    if v:
+        segments.append(f"Vessel-{v}")
+
+    ref = (reference_number or master_number or "").strip()
+    if ref:
+        segments.append(f"Reference Number-{ref}")
+
+    return ", ".join(segments)[:1000]
+
+
+def _port_label(value: Optional[str]) -> str:
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if "," in text:
+        return text.split(",")[0].strip()
+    return text
+
+
+def shipment_reference_number_for_enquiry(db: Session, enquiry_id: int) -> str:
+    """Zoho Books reference_number / LR No. = tracking master_number (e.g. EID1002622)."""
+    status = (
+        db.query(ShipmentStatus).filter(ShipmentStatus.enquiry_id == enquiry_id).first()
+    )
+    return ((status.master_number if status else None) or "").strip()
+
+
+def lr_no_for_enquiry(db: Session, enquiry_id: int) -> str:
+    """Alias for shipment_reference_number_for_enquiry (LR No. custom field)."""
+    return shipment_reference_number_for_enquiry(db, enquiry_id)
+
+
+def _receivable_notes_for_enquiry(db: Session, enquiry_id: int) -> str:
+    status = (
+        db.query(ShipmentStatus).filter(ShipmentStatus.enquiry_id == enquiry_id).first()
+    )
+    enq = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
+    quote = (
+        db.query(Quote)
+        .filter(Quote.enquiry_id == enquiry_id, Quote.status == "accepted")
+        .order_by(Quote.id.desc())
+        .first()
+    )
+
+    origin = _port_label(
+        (status.port_of_origin if status else None)
+        or (quote.port_of_loading if quote else None)
+        or (enq.preferred_origin_port if enq else None)
+        or (enq.origin if enq else None)
+    )
+    destination = _port_label(
+        (status.final_destination if status else None)
+        or (quote.port_of_discharge if quote else None)
+        or (enq.preferred_destination_port if enq else None)
+        or (enq.destination if enq else None)
+    )
+    vessel = (
+        (status.vessel if status else None)
+        or (enq.vessel if enq else None)
+        or ""
+    ).strip()
+    ref_no = shipment_reference_number_for_enquiry(db, enquiry_id)
+
+    notes = format_receivable_invoice_notes(
+        origin=origin,
+        destination=destination,
+        vessel=vessel,
+        reference_number=ref_no,
+    )
+    if notes:
+        return notes
+    job = (enq.enquiry_number if enq else None) or f"Job-{enquiry_id}"
+    return f"Atlas TMS · {job}"[:1000]
+
+
+def _resolve_customer_contact_id(db: Session, enquiry_id: int) -> Tuple[str, str]:
+    from backend.models.client_origin import ClientOrigin
+    from backend.models.client_master import ClientMaster
+
+    enq = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
+    if not enq:
+        raise ValueError("Enquiry not found")
+
+    base = strip_branch_suffix(enq.client_name or "")
+    display = base or (enq.client_name or "").strip()
+
+    origin = db.query(ClientOrigin).filter(ClientOrigin.unique_client_name == base).first()
+    if origin:
+        display = strip_branch_suffix(origin.unique_client_name or display)
+
+    master = None
+    if origin:
+        master = (
+            db.query(ClientMaster)
+            .filter(
+                ClientMaster.origin_id == origin.id,
+                ClientMaster.client_name == enq.client_name,
+            )
+            .first()
+        )
+        if not master:
+            master = db.query(ClientMaster).filter(ClientMaster.origin_id == origin.id).first()
+
+    zoho_customer_id = getattr(master, "zoho_customer_id", None) if master else None
+    if zoho_customer_id:
+        return str(zoho_customer_id), display
+
+    contact_id = zoho_books_client.search_customer_contact_id(display)
+    if not contact_id:
+        raise ValueError(
+            f"No Zoho customer contact found for '{display}'. "
+            "Create the customer in Zoho Books with the same name."
+        )
+    return contact_id, display
+
+
+def _mark_invoice_sync(
+    row: Invoice,
+    *,
+    status: str,
+    books_id: Optional[str] = None,
+    books_number: Optional[str] = None,
+    error: Optional[str] = None,
+) -> None:
+    row.zoho_sync_status = status
+    if books_id is not None:
+        row.zoho_books_invoice_id = books_id
+    if books_number is not None and not (row.zoho_invoice_number or "").strip():
+        row.zoho_invoice_number = books_number
+    row.zoho_sync_error = (error or "")[:2000] if error else None
+    row.zoho_synced_at = datetime.datetime.utcnow() if status == "synced" else row.zoho_synced_at
+
+
+def _preview_lines_to_zoho_items(preview: dict) -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    gst_applicable = preview.get("gst_applicable") is not False
+    for line in preview.get("lines") or []:
+        qty = float(line.get("quantity") or 1) or 1
+        rate = float(line.get("rate") or 0)
+        item: Dict[str, Any] = {
+            "name": (line.get("item_description") or "Charge")[:200],
+            "description": (line.get("charge_description") or "")[:500],
+            "rate": round(rate, 2),
+            "quantity": qty,
+        }
+        hsn = (line.get("hsn_sac") or "").strip()
+        if hsn:
+            item["hsn_or_sac"] = hsn
+        if gst_applicable:
+            pct = float(line.get("igst_percent") or 0)
+            if pct > 0:
+                item["tax_percentage"] = pct
+        items.append(item)
+    return items
+
+
+def _zoho_notes_for_invoice_row(db: Session, row: Invoice) -> str:
+    notes = _receivable_notes_for_enquiry(db, row.enquiry_id)
+    item_type = (row.item_type or "all").strip().lower()
+    if item_type == "additional":
+        prefix = "Supplementary invoice"
+        return f"{prefix} · {notes}" if notes else prefix
+    return notes
+
+
+def _load_zoho_invoice_context(db: Session, row: Invoice) -> dict:
+    from backend.routers.invoice import build_zoho_booking_preview
+
+    item_type = (row.item_type or "all").strip().lower()
+    preview = build_zoho_booking_preview(
+        db,
+        row.enquiry_id,
+        item_type=item_type,
+        currency_mode=row.currency_mode,
+        additional_doc_id=row.additional_doc_id,
+        usd_roe=row.usd_roe,
+    )
+    if preview.get("roe_required"):
+        raise ValueError("USD ROE is required before booking this invoice in Zoho.")
+    line_items = _preview_lines_to_zoho_items(preview)
+    if not line_items:
+        raise ValueError("No billable lines to book in Zoho for this invoice.")
+    customer_id, customer_name = _resolve_customer_contact_id(db, row.enquiry_id)
+    notes = _zoho_notes_for_invoice_row(db, row)
+    ref_no = shipment_reference_number_for_enquiry(db, row.enquiry_id)
+    custom_fields = zoho_books_client.build_lr_no_custom_fields(ref_no) if ref_no else []
+    currency_code = (preview.get("currency_label") or "INR").upper()
+    return {
+        "preview": preview,
+        "line_items": line_items,
+        "customer_id": customer_id,
+        "customer_name": customer_name,
+        "notes": notes,
+        "reference_number": ref_no,
+        "lr_no": ref_no,
+        "custom_fields": custom_fields,
+        "currency_code": currency_code,
+    }
+
+
+def void_tms_invoice_in_zoho(db: Session, invoice_id: int) -> Invoice:
+    if not zoho_receivables_enabled():
+        raise ValueError("Zoho receivables integration is disabled.")
+    row = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not row:
+        raise ValueError("Invoice not found")
+    if not row.zoho_books_invoice_id:
+        raise ValueError("This invoice was not booked in Zoho.")
+    st = (row.zoho_sync_status or "").strip().lower()
+    if st == "cancelled":
+        return row
+    if st == "credited":
+        raise ValueError("Cannot void — a credit note was already raised in Zoho.")
+    if st != "synced":
+        raise ValueError("Only invoices booked in Zoho can be cancelled.")
+
+    zoho_books_client.void_invoice(str(row.zoho_books_invoice_id))
+    row.zoho_sync_status = "cancelled"
+    row.zoho_sync_error = None
+    db.commit()
+    db.refresh(row)
+    logger.info("Zoho invoice voided TMS invoice id=%s zoho_id=%s", row.id, row.zoho_books_invoice_id)
+    return row
+
+
+def create_credit_note_for_tms_invoice(db: Session, invoice_id: int) -> Invoice:
+    if not zoho_receivables_enabled():
+        raise ValueError("Zoho receivables integration is disabled.")
+    row = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not row:
+        raise ValueError("Invoice not found")
+    if not row.zoho_books_invoice_id:
+        raise ValueError("Book the invoice in Zoho before raising a credit note.")
+    st = (row.zoho_sync_status or "").strip().lower()
+    if st == "cancelled":
+        raise ValueError("Invoice was cancelled in Zoho — credit note is not applicable.")
+    if st == "credited" and row.zoho_credit_note_id:
+        return row
+    if st != "synced":
+        raise ValueError("Credit note can only be raised against a synced Zoho invoice.")
+
+    ctx = _load_zoho_invoice_context(db, row)
+    cn_date = row.invoice_date.isoformat() if row.invoice_date else datetime.date.today().isoformat()
+    ref = f"CN-{row.invoice_number or row.id}"[:100]
+    cn_notes = f"Credit note against {row.invoice_number or row.id}. {ctx['notes']}"[:1000]
+
+    resp = zoho_books_client.create_credit_note(
+        customer_id=ctx["customer_id"],
+        credit_note_date=cn_date,
+        line_items=ctx["line_items"],
+        invoice_id=str(row.zoho_books_invoice_id),
+        reference_number=ref,
+        notes=cn_notes,
+        custom_fields=ctx["custom_fields"] or None,
+    )
+    cn = resp.get("creditnote") or {}
+    cn_id = str(cn.get("creditnote_id") or "")
+    cn_no = str(cn.get("creditnote_number") or cn.get("creditnote_id") or "")
+    if not cn_id:
+        raise ValueError(f"Unexpected Zoho credit note response: {resp}")
+
+    row.zoho_credit_note_id = cn_id
+    row.zoho_credit_note_number = cn_no
+    row.zoho_sync_status = "credited"
+    row.zoho_sync_error = None
+    db.commit()
+    db.refresh(row)
+    logger.info(
+        "Zoho credit note created TMS invoice id=%s cn_id=%s",
+        row.id,
+        cn_id,
+    )
+    return row
+
+
+def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = False) -> Invoice:
+    if not zoho_receivables_enabled():
+        raise ValueError("Zoho receivables integration is disabled.")
+    if not zoho_is_configured():
+        raise ValueError("Zoho Books is not configured on the server.")
+
+    row = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not row:
+        raise ValueError("Invoice not found")
+
+    st = (row.zoho_sync_status or "").strip().lower()
+    if st in ("cancelled", "credited"):
+        raise ValueError(
+            "This invoice was cancelled or credited in Zoho. Record a new Atlas invoice to book again."
+        )
+    if row.zoho_books_invoice_id and st == "synced" and not force:
+        return row
+
+    ctx = _load_zoho_invoice_context(db, row)
+    line_items = ctx["line_items"]
+    customer_id = ctx["customer_id"]
+    notes = ctx["notes"]
+    ref_no = (ctx["reference_number"] or "").strip()
+    custom_fields = ctx["custom_fields"]
+    currency_code = ctx["currency_code"]
+
+    inv_date = row.invoice_date.isoformat() if row.invoice_date else datetime.date.today().isoformat()
+    due_date = row.payment_due_date.isoformat() if row.payment_due_date else None
+
+    zoho_ref = ref_no[:100] if ref_no else None
+    try:
+        resp = zoho_books_client.create_invoice(
+            customer_id=customer_id,
+            invoice_date=inv_date,
+            due_date=due_date,
+            invoice_number=(row.invoice_number or "")[:50] or None,
+            reference_number=zoho_ref,
+            line_items=line_items,
+            notes=notes,
+            place_of_supply=(row.place_of_supply or "")[:100] or None,
+            currency_code=currency_code if currency_code != "INR" else None,
+            custom_fields=custom_fields or None,
+        )
+        inv = resp.get("invoice") or {}
+        books_id = str(inv.get("invoice_id") or "")
+        books_number = str(inv.get("invoice_number") or inv.get("invoice_id") or "")
+        if not books_id:
+            raise ValueError(f"Unexpected Zoho response: {resp}")
+        _mark_invoice_sync(
+            row,
+            status="synced",
+            books_id=books_id,
+            books_number=books_number,
+            error=None,
+        )
+        if not row.zoho_invoice_date and row.invoice_date:
+            row.zoho_invoice_date = row.invoice_date
+        db.commit()
+        db.refresh(row)
+        logger.info(
+            "Zoho invoice created for TMS invoice id=%s zoho_id=%s lr_no=%s notes=%s",
+            row.id,
+            books_id,
+            lr_no or "-",
+            notes[:120],
+        )
+        return row
+    except Exception as exc:
+        _mark_invoice_sync(row, status="failed", error=str(exc))
+        db.commit()
+        db.refresh(row)
+        raise

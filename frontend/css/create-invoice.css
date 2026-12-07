@@ -311,6 +311,54 @@ body.create-invoice-page main .container {
     font-size: 13px;
 }
 
+.ci-zoho-ar-panel {
+    margin-left: auto;
+    flex: 1 1 280px;
+    max-width: 420px;
+}
+
+.ci-zoho-ar-inner {
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: right;
+}
+
+.ci-zoho-ar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 10px;
+}
+
+.ci-zoho-ar-actions .btn {
+    padding: 5px 10px;
+    font-size: 11px;
+}
+
+.ci-zoho-ar-badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.ci-zoho-ar-badge--synced {
+    background: #d1fae5;
+    color: #047857;
+}
+
+.ci-zoho-ar-badge--failed {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.ci-zoho-ar-badge--pending {
+    background: #fef3c7;
+    color: #92400e;
+}
+
 .ci-section-note {
     font-size: 12px;
     color: var(--text-tertiary);

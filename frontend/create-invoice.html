@@ -225,7 +225,7 @@
                             <div class="field-value" id="job_date_val">-</div>
                         </div>
                         <div class="ci-meta-cell">
-                            <span class="field-label">Master Number</span>
+                            <span class="field-label">Reference Number</span>
                             <div class="field-value" id="master_no_val">-</div>
                         </div>
                     </div>
@@ -319,11 +319,14 @@
             </div>
 
             <div class="invoice-card">
-                <div class="invoice-card-header">
+                <div class="invoice-card-header" style="flex-wrap: wrap; gap: 12px;">
                     <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Zoho Books — line items to book</h3>
+                    <div id="zohoArSyncPanel" class="ci-zoho-ar-panel" hidden>
+                        <div id="zohoArSyncInner" class="ci-zoho-ar-inner" aria-live="polite"></div>
+                    </div>
                 </div>
                 <div style="padding: 24px;">
-                    <p class="ci-section-note">Matches tax-invoice PDF math (HSN/SAC, qty, rate, IGST). Use this when creating the invoice in Zoho Books.</p>
+                    <p class="ci-section-note">Matches tax-invoice PDF math (HSN/SAC, qty, rate, IGST). On record, Atlas can create the invoice in Zoho Books with notes: <strong>Origin to Destination, Vessel, Master Number</strong>.</p>
                     <div id="zohoPreviewLoading" class="ci-zoho-loading" hidden aria-live="polite">
                         <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Loading line items…
                     </div>

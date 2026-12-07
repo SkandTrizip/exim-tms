@@ -8,7 +8,7 @@ import time
 from backend.config import ZOHO_UTR_POLL_INTERVAL_MINUTES
 from backend.database import SessionLocal
 from backend.services.zoho_bill_utr_sync_service import sync_all_zoho_bill_utrs
-from backend.services.zoho_token_service import zoho_is_configured
+from backend.services.zoho_token_service import zoho_payables_enabled
 from backend.utils.logger import logger
 
 

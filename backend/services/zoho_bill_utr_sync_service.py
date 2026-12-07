@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from backend.models.finance import OverheadPayment, ShippingPayment
 from backend.models.shipment_status import ShipmentStatus
 from backend.services import zoho_books_client
-from backend.services.zoho_token_service import zoho_is_configured
+from backend.services.zoho_token_service import zoho_is_configured, zoho_payables_enabled
 from backend.utils.logger import logger
 
 
@@ -123,6 +123,8 @@ def merge_overhead_utr(
 
 
 def sync_shipping_payment_utr_from_zoho(db: Session, payment_id: int) -> UtrSyncRowResult:
+    if not zoho_payables_enabled():
+        raise ValueError("Zoho payables integration is disabled.")
     if not zoho_is_configured():
         raise ValueError("Zoho Books is not configured on the server.")
 
@@ -173,6 +175,8 @@ def sync_shipping_payment_utr_from_zoho(db: Session, payment_id: int) -> UtrSync
 
 
 def sync_overhead_payment_utr_from_zoho(db: Session, overhead_payment_id: int) -> UtrSyncRowResult:
+    if not zoho_payables_enabled():
+        raise ValueError("Zoho payables integration is disabled.")
     if not zoho_is_configured():
         raise ValueError("Zoho Books is not configured on the server.")
 
@@ -214,6 +218,8 @@ def sync_overhead_payment_utr_from_zoho(db: Session, overhead_payment_id: int) -
 
 
 def sync_all_zoho_bill_utrs(db: Session, *, limit: int = 200) -> UtrSyncBatchResult:
+    if not zoho_payables_enabled():
+        raise ValueError("Zoho payables integration is disabled.")
     if not zoho_is_configured():
         raise ValueError("Zoho Books is not configured on the server.")
 

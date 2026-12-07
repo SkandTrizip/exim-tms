@@ -106,7 +106,7 @@ async function loadZohoIntegrationStatus() {
         const res = await fetch(`${CONFIG.API_URL}/api/zoho/status`, { headers: ovpAuthHeaders() });
         if (res.ok) {
             const data = await res.json();
-            zohoBooksEnabled = !!data.configured;
+            zohoBooksEnabled = !!data.payables_enabled;
         }
     } catch (_) {
         zohoBooksEnabled = false;

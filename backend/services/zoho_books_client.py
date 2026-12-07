@@ -6,7 +6,12 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
-from backend.config import ZOHO_API_BASE, ZOHO_BOOKS_ORG_ID
+from backend.config import (
+    ZOHO_API_BASE,
+    ZOHO_BOOKS_ORG_ID,
+    ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID,
+    ZOHO_INVOICE_LR_NO_FIELD_LABEL,
+)
 from backend.services.zoho_token_service import get_zoho_access_token
 from backend.utils.logger import logger
 
@@ -124,6 +129,153 @@ def create_bill(
     if notes:
         body["notes"] = notes[:1000]
     return books_request("POST", "bills", json_body=body)
+
+
+def search_customer_contact_id(customer_name: str) -> Optional[str]:
+    """Find a customer contact id by name (best-effort match)."""
+    name = (customer_name or "").strip()
+    if not name:
+        return None
+    data = books_request(
+        "GET",
+        "contacts",
+        params={
+            "contact_type": "customer",
+            "search_text": name,
+        },
+    )
+    contacts: List[Dict[str, Any]] = data.get("contacts") or []
+    if not contacts:
+        return None
+    target = name.lower()
+    for c in contacts:
+        cn = (c.get("contact_name") or "").strip().lower()
+        if cn == target:
+            return str(c.get("contact_id"))
+    if len(contacts) == 1:
+        return str(contacts[0].get("contact_id"))
+    for c in contacts:
+        cn = (c.get("contact_name") or "").strip().lower()
+        if target in cn or cn in target:
+            return str(c.get("contact_id"))
+    return None
+
+
+_lr_no_custom_field_id_cache: Optional[str] = None
+
+
+def resolve_invoice_lr_no_custom_field_id() -> Optional[str]:
+    """Zoho custom field id for LR No. on invoices (env or lookup by label)."""
+    global _lr_no_custom_field_id_cache
+    if ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID:
+        return ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID
+    if _lr_no_custom_field_id_cache:
+        return _lr_no_custom_field_id_cache
+    label = (ZOHO_INVOICE_LR_NO_FIELD_LABEL or "LR No.").strip()
+    labels_ok = {
+        label.lower(),
+        "lr no.",
+        "lr no",
+        "lr number",
+        "lr no",
+    }
+    for module in ("invoices", "invoice"):
+        try:
+            data = books_request(
+                "GET",
+                "settings/customfields",
+                params={"module": module},
+            )
+        except ZohoBooksError:
+            continue
+        for cf in data.get("custom_fields") or []:
+            lbl = (cf.get("label") or cf.get("field_name") or "").strip().lower()
+            if lbl in labels_ok or "lr" in lbl and "no" in lbl:
+                field_id = cf.get("customfield_id")
+                if field_id is not None:
+                    _lr_no_custom_field_id_cache = str(field_id)
+                    return _lr_no_custom_field_id_cache
+    return None
+
+
+def build_lr_no_custom_fields(lr_no: str) -> List[Dict[str, Any]]:
+    """Custom fields payload for Zoho invoice LR No."""
+    value = (lr_no or "").strip()
+    if not value:
+        return []
+    field_id = resolve_invoice_lr_no_custom_field_id()
+    if field_id:
+        return [{"customfield_id": field_id, "value": value[:255]}]
+    label = (ZOHO_INVOICE_LR_NO_FIELD_LABEL or "LR No.").strip()
+    return [{"label": label, "value": value[:255]}]
+
+
+def create_invoice(
+    *,
+    customer_id: str,
+    invoice_date: str,
+    due_date: Optional[str] = None,
+    invoice_number: Optional[str] = None,
+    reference_number: Optional[str] = None,
+    line_items: List[Dict[str, Any]],
+    notes: Optional[str] = None,
+    place_of_supply: Optional[str] = None,
+    currency_code: Optional[str] = None,
+    custom_fields: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {
+        "customer_id": customer_id,
+        "date": invoice_date,
+        "line_items": line_items,
+    }
+    if due_date:
+        body["due_date"] = due_date
+    if invoice_number:
+        body["invoice_number"] = invoice_number[:50]
+    if reference_number:
+        body["reference_number"] = reference_number[:100]
+    if notes:
+        body["notes"] = notes[:1000]
+    if place_of_supply:
+        body["place_of_supply"] = place_of_supply[:100]
+    if currency_code:
+        body["currency_code"] = currency_code[:10]
+    if custom_fields:
+        body["custom_fields"] = custom_fields
+    return books_request("POST", "invoices", json_body=body)
+
+
+def void_invoice(invoice_id: str) -> Dict[str, Any]:
+    iid = (invoice_id or "").strip()
+    if not iid:
+        raise ZohoBooksError("invoice_id is required")
+    return books_request("POST", f"invoices/{iid}/status/void")
+
+
+def create_credit_note(
+    *,
+    customer_id: str,
+    credit_note_date: str,
+    line_items: List[Dict[str, Any]],
+    invoice_id: Optional[str] = None,
+    reference_number: Optional[str] = None,
+    notes: Optional[str] = None,
+    custom_fields: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {
+        "customer_id": customer_id,
+        "date": credit_note_date,
+        "line_items": line_items,
+    }
+    if invoice_id:
+        body["invoice_id"] = str(invoice_id)
+    if reference_number:
+        body["reference_number"] = reference_number[:100]
+    if notes:
+        body["notes"] = notes[:1000]
+    if custom_fields:
+        body["custom_fields"] = custom_fields
+    return books_request("POST", "creditnotes", json_body=body)
 
 
 def get_bill_payments(bill_id: str) -> Dict[str, Any]:

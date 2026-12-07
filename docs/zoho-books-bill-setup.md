@@ -10,7 +10,10 @@ Add to `.env` (never commit real secrets):
 | `ZOHO_CLIENT_SECRET` | OAuth client secret |
 | `ZOHO_REFRESH_TOKEN` | Long-lived refresh token with Books bill scopes |
 | `ZOHO_BOOKS_ORG_ID` | Numeric organization id from Zoho Books settings |
-| `ZOHO_AUTO_BOOK_BILLS` | Optional `true` to push bills automatically on payment record |
+| `ZOHO_PAYABLES_ENABLED` | Set `true` to enable payables → Zoho Bills (default **off**) |
+| `ZOHO_RECEIVABLES_ENABLED` | Receivables → Zoho Invoices (default **on**); set `false` to disable |
+| `ZOHO_AUTO_BOOK_INVOICES` | Auto-create Zoho Invoice when Atlas invoice is recorded (default **on** if receivables enabled) |
+| `ZOHO_AUTO_BOOK_BILLS` | Optional `true` to push bills automatically on payment record (requires payables enabled) |
 | `ZOHO_UTR_POLL_INTERVAL_MINUTES` | Optional interval (e.g. `15`) to pull UTR from Zoho for all booked bills |
 | `ZOHO_ACCOUNTS_URL` | Default `https://accounts.zoho.in` |
 | `ZOHO_API_BASE` | Default `https://www.zohoapis.in/books/v3` |
@@ -31,6 +34,22 @@ Zoho **notes** on shipping-line bills use operational BL / routing text, for exa
 `B/L No:-HDMUAMDE23257302, Vessel/Voyage-SSL GUJARAT Voy- 0214W-HO, POL-HAZIRA, INDIA,  POD-SOUTHAMPTON`
 
 Sources: shipment status (master B/L, vessel, voyage, POL, POD), then accepted quote ports, then enquiry defaults. If none of these are set, notes fall back to job number and vendor.
+
+## Receivable invoices (client → Zoho)
+
+On **Create Invoice**, after **Record Invoice**, Atlas can push to Zoho Books with line items from the preview.
+
+**Invoice notes** (required format):
+
+`{Origin} to {Destination}, Vessel-{Vessel Name}, Reference Number-{Master Number}`
+
+Example: `MUNDRA to CAUCEDO, Vessel-CMA CGM MEDEA, Reference Number-EID1002622`
+
+- API: `POST /api/zoho/invoices/atlas/{invoice_id}?force=false`
+- Customer contact: match Zoho customer by client name, or set `zoho_customer_id` on client master.
+- **Reference number** on the Zoho invoice: Tracking **Master Number** (e.g. `EID1002622`). Invoice notes use `Reference Number-{value}`. Optional **LR No.** custom field gets the same value; set `ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID` if auto-lookup by label fails.
+- After booking: **Cancel in Zoho** (`POST …/void`), **Raise credit note** (`POST …/credit-note`), or **Raise supplementary invoice** (additional Atlas invoice → notes prefixed `Supplementary invoice · …`).
+- OAuth: add `ZohoBooks.creditnotes.CREATE` for credit notes.
 
 ## Atlas UI
 

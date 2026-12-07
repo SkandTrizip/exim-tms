@@ -12,6 +12,18 @@ from backend.services.zoho_bill_utr_sync_service import (
 from backend.utils.logger import logger
 
 
+def push_tms_invoice_to_zoho_async(invoice_id: int) -> None:
+    db = SessionLocal()
+    try:
+        from backend.services.zoho_invoice_sync_service import sync_tms_invoice_to_zoho
+
+        sync_tms_invoice_to_zoho(db, invoice_id)
+    except Exception:
+        logger.exception("Background Zoho invoice failed for TMS invoice id=%s", invoice_id)
+    finally:
+        db.close()
+
+
 def push_shipping_payment_bill_async(payment_id: int) -> None:
     db = SessionLocal()
     try:

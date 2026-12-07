@@ -14,7 +14,7 @@ from backend.models.quote import Quote
 from backend.models.shipment_status import ShipmentStatus
 from backend.services import zoho_books_client
 from backend.services.enquiry_economics_service import overhead_amount_inr
-from backend.services.zoho_token_service import zoho_is_configured
+from backend.services.zoho_token_service import zoho_is_configured, zoho_payables_enabled
 from backend.utils.logger import logger
 
 PayableKind = Literal["shipping_payment", "overhead_payment"]
@@ -224,6 +224,8 @@ def sync_shipping_payment_bill(db: Session, payment_id: int, *, force: bool = Fa
 def sync_overhead_payment_bill(db: Session, overhead_payment_id: int, *, force: bool = False) -> OverheadPayment:
     if not zoho_is_configured():
         raise ValueError("Zoho Books is not configured on the server.")
+    if not zoho_payables_enabled():
+        raise ValueError("Zoho payables integration is disabled.")
 
     row = db.query(OverheadPayment).filter(OverheadPayment.id == overhead_payment_id).first()
     if not row:

@@ -16,7 +16,7 @@ from backend.services.payee_service import resolve_payee_for_booking
 from pydantic import BaseModel
 from typing import Optional, List, Union
 from datetime import date, datetime
-from backend.config import ZOHO_AUTO_BOOK_BILLS
+from backend.config import ZOHO_AUTO_BOOK_BILLS, ZOHO_PAYABLES_ENABLED
 from backend.services.zoho_background import (
     push_overhead_payment_bill_async,
     push_shipping_payment_bill_async,
