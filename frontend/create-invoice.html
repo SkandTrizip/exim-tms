@@ -250,10 +250,10 @@
                                     placeholder="Enter Place of Supply">
                             </div>
                             <div class="form-row">
-                                <span class="field-label">LPE Invoice Number</span>
+                                <span class="field-label">Invoice Number</span>
                                 <input type="text" class="manual-input" id="invoice_number"
-                                    placeholder="Auto-generated on save" readonly
-                                    title="Next number in LPE/YY-YY/NNNNNN series; assigned when you save">
+                                    placeholder="Assigned when booked in Zoho" readonly
+                                    title="Invoice number comes from Zoho Books when the invoice is booked">
                             </div>
                             <div class="form-row">
                                 <span class="field-label">Freight IRN</span>
@@ -272,7 +272,8 @@
                             <div class="form-row">
                                 <span class="field-label">Zoho Invoice No</span>
                                 <input type="text" class="manual-input" id="zoho_invoice_number"
-                                    placeholder="Enter Zoho Invoice Number" autocomplete="off">
+                                    placeholder="Filled from Zoho after booking" readonly autocomplete="off"
+                                    title="Synced from Zoho Books — do not enter manually">
                             </div>
                             <div class="form-row">
                                 <span class="field-label">Zoho Invoice Date</span>

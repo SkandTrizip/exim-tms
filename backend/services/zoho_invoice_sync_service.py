@@ -14,6 +14,7 @@ from backend.models.shipment_status import ShipmentStatus
 from backend.services import zoho_books_client
 from backend.services.zoho_token_service import zoho_is_configured, zoho_receivables_enabled
 from backend.utils.client_utils import strip_branch_suffix
+from backend.services.invoice_service import apply_zoho_books_invoice_number
 from backend.utils.logger import logger
 
 
@@ -164,8 +165,8 @@ def _mark_invoice_sync(
     row.zoho_sync_status = status
     if books_id is not None:
         row.zoho_books_invoice_id = books_id
-    if books_number is not None and not (row.zoho_invoice_number or "").strip():
-        row.zoho_invoice_number = books_number
+    if books_number is not None:
+        apply_zoho_books_invoice_number(row, books_number)
     row.zoho_sync_error = (error or "")[:2000] if error else None
     row.zoho_synced_at = datetime.datetime.utcnow() if status == "synced" else row.zoho_synced_at
 
@@ -347,7 +348,7 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
             customer_id=customer_id,
             invoice_date=inv_date,
             due_date=due_date,
-            invoice_number=(row.invoice_number or "")[:50] or None,
+            invoice_number=None,
             reference_number=zoho_ref,
             line_items=line_items,
             notes=notes,

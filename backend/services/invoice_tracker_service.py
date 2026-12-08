@@ -11,7 +11,15 @@ from sqlalchemy.orm import Session
 
 from backend.models.enquiry import Enquiry
 from backend.models.invoice import Invoice
+from backend.services.invoice_service import resolve_display_invoice_number
 from backend.utils.invoice_payment import is_payment_received
+
+
+def _display_invoice_number(inv: Invoice) -> Optional[str]:
+    return resolve_display_invoice_number(
+        invoice_number=inv.invoice_number,
+        zoho_invoice_number=inv.zoho_invoice_number,
+    )
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -116,7 +124,7 @@ def _serialize_invoice_row(
         "client_name": client_name or "",
         "origin": origin or "",
         "destination": destination or "",
-        "invoice_number": inv.invoice_number,
+        "invoice_number": _display_invoice_number(inv),
         "invoice_date": inv.invoice_date,
         "payment_due_date": due,
         "is_paid": paid,

@@ -5,7 +5,11 @@ from backend.models.enquiry import Enquiry
 from backend.models.shipment_status import ShipmentStatus
 from backend.models.client_master import ClientMaster
 from backend.models.invoice import Invoice
-from backend.services.invoice_service import allocate_invoice_number, get_next_invoice_number
+from backend.services.invoice_service import (
+    atlas_pending_invoice_number,
+    is_atlas_pending_invoice_number,
+    resolve_display_invoice_number,
+)
 from backend.services import invoice_quote_service
 from backend.services import client_invoicing_service
 from pydantic import BaseModel
@@ -19,6 +23,7 @@ from reportlab.lib.units import inch, mm
 import io
 import datetime
 import os
+import uuid
 from backend.utils.logger import logger
 from backend.utils.hsn_sac import igst_percent_for_charge, resolve_hsn_sac
 from backend.utils.zoho_charge_items import zoho_display_description as _zoho_display_description
@@ -73,18 +78,6 @@ def _reject_main_invoice_when_booking_cancelled(
                 "→ Additional invoices, then create an Additional Only tax invoice."
             ),
         )
-
-
-@router.get("/next-number")
-def next_invoice_number_endpoint(
-    invoice_date: Optional[datetime.date] = None,
-    db: Session = Depends(get_db),
-):
-    """Next invoice number: LPE/YY-YY/NNNNNN (per financial year)."""
-    ref = invoice_date or datetime.date.today()
-    number = get_next_invoice_number(db, ref)
-    logger.info(f"Next invoice number for {ref}: {number}")
-    return {"invoice_number": number}
 
 
 @router.post("/record")
@@ -148,14 +141,16 @@ def record_invoice(
                     detail=f"Main invoice{label} already recorded for this job ({existing[1]})",
                 )
 
-        allocated_number = allocate_invoice_number(db, invoice.invoice_date)
-
         # Only pass fields that exist on the SQLAlchemy model.
         # This avoids 500s if the Pydantic schema has extra keys (e.g. `item_type`)
         # while the DB/model doesn't.
         allowed_fields = set(Invoice.__table__.columns.keys())
         payload = {k: v for k, v in invoice.dict().items() if k in allowed_fields}
-        payload["invoice_number"] = allocated_number
+        payload.pop("invoice_number", None)
+        manual_zoho = (payload.get("zoho_invoice_number") or "").strip()
+        if manual_zoho:
+            payload["invoice_number"] = manual_zoho[:50]
+            payload["zoho_invoice_number"] = manual_zoho[:50]
         payload["item_type"] = item_type
         cm_saved = (payload.get("currency_mode") or "").strip().lower()
         payload["bank_account"] = (
@@ -195,7 +190,12 @@ def record_invoice(
             payload["usd_roe"] = None
 
         new_invoice = Invoice(**payload)
+        if not (new_invoice.invoice_number or "").strip():
+            new_invoice.invoice_number = f"__allocating__{uuid.uuid4().hex}"
         db.add(new_invoice)
+        db.flush()
+        if str(new_invoice.invoice_number or "").startswith("__allocating__"):
+            new_invoice.invoice_number = atlas_pending_invoice_number(new_invoice.id)
 
         status = db.query(ShipmentStatus).filter(ShipmentStatus.enquiry_id == invoice.enquiry_id).first()
         if not status:
@@ -211,11 +211,22 @@ def record_invoice(
             and new_invoice.id
         ):
             background_tasks.add_task(push_tms_invoice_to_zoho_async, new_invoice.id)
-        logger.info(f"Successfully recorded invoice {allocated_number} with ID {new_invoice.id}")
+        display_number = resolve_display_invoice_number(
+            invoice_number=new_invoice.invoice_number,
+            zoho_invoice_number=new_invoice.zoho_invoice_number,
+        )
+        logger.info(
+            "Successfully recorded invoice id=%s number=%s",
+            new_invoice.id,
+            new_invoice.invoice_number,
+        )
         return {
             "message": "Invoice recorded successfully",
             "id": new_invoice.id,
-            "invoice_number": allocated_number,
+            "invoice_number": display_number,
+            "invoice_number_pending_zoho": is_atlas_pending_invoice_number(
+                new_invoice.invoice_number
+            ),
             "zoho_book_queued": bool(
                 ZOHO_RECEIVABLES_ENABLED and ZOHO_AUTO_BOOK_INVOICES
             ),
@@ -268,7 +279,31 @@ def get_invoice_details(
         # Return empty or 404? 
         # Better to return null so frontend knows to show empty form
         return None
-    return invoice
+    display_no = resolve_display_invoice_number(
+        invoice_number=invoice.invoice_number,
+        zoho_invoice_number=invoice.zoho_invoice_number,
+    )
+    return {
+        "id": invoice.id,
+        "enquiry_id": invoice.enquiry_id,
+        "invoice_number": display_no,
+        "invoice_number_pending_zoho": is_atlas_pending_invoice_number(invoice.invoice_number),
+        "customer_invoice_no": invoice.customer_invoice_no,
+        "invoice_date": invoice.invoice_date,
+        "place_of_supply": invoice.place_of_supply,
+        "payment_due_date": invoice.payment_due_date,
+        "irn": invoice.irn,
+        "zoho_invoice_number": invoice.zoho_invoice_number,
+        "zoho_invoice_date": invoice.zoho_invoice_date,
+        "zoho_books_invoice_id": invoice.zoho_books_invoice_id,
+        "zoho_sync_status": invoice.zoho_sync_status,
+        "zoho_sync_error": invoice.zoho_sync_error,
+        "item_type": invoice.item_type,
+        "currency_mode": invoice.currency_mode,
+        "usd_roe": invoice.usd_roe,
+        "additional_doc_id": invoice.additional_doc_id,
+        "remark": invoice.remark,
+    }
 
 
 def _client_gst_applicable_for_enquiry(db: Session, enquiry_id: int) -> bool:
@@ -557,7 +592,11 @@ def list_all_invoices(db: Session = Depends(get_db)):
         inv_dict = {
             "id": inv.id,
             "enquiry_id": inv.enquiry_id,
-            "invoice_number": inv.invoice_number,
+            "invoice_number": resolve_display_invoice_number(
+                invoice_number=inv.invoice_number,
+                zoho_invoice_number=inv.zoho_invoice_number,
+            ),
+            "invoice_number_pending_zoho": is_atlas_pending_invoice_number(inv.invoice_number),
             "invoice_date": inv.invoice_date,
             "payment_due_date": inv.payment_due_date,
             "place_of_supply": inv.place_of_supply,

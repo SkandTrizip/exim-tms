@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend.models.document import ShipmentDocument
 from backend.models.enquiry import Enquiry
 from backend.models.invoice import Invoice
+from backend.services.invoice_service import resolve_display_invoice_number
 from backend.models.quote import Quote
 from backend.models.shipment_status import ShipmentStatus
 from backend.models.finance import ShippingPayment
@@ -253,7 +254,14 @@ def global_search(
                 master_number=status.master_number if status else None,
                 si_number=status.si_number if status else None,
                 container_number=status.container_number if status else None,
-                invoice_number=latest_invoice.invoice_number if latest_invoice else None,
+                invoice_number=(
+                    resolve_display_invoice_number(
+                        invoice_number=latest_invoice.invoice_number,
+                        zoho_invoice_number=latest_invoice.zoho_invoice_number,
+                    )
+                    if latest_invoice
+                    else None
+                ),
                 stage=enquiry.stage or 1,
                 status=enquiry.status or "pending",
                 is_void=bool(enquiry.is_void),

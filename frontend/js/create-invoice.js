@@ -32,6 +32,48 @@ function syncCustomerInvoiceFromShipper(shipperInv) {
     }
 }
 
+function isAtlasPendingInvoiceNumber(value) {
+    const text = (value || '').trim();
+    return text.startsWith('ATLAS-');
+}
+
+/** Canonical invoice number for display and PDFs (from Zoho, not internal placeholders). */
+function effectiveInvoiceNumber(invData) {
+    if (invData) {
+        const zoho = (invData.zoho_invoice_number || '').trim();
+        if (zoho) return zoho;
+        const inv = (invData.invoice_number || '').trim();
+        if (inv && !isAtlasPendingInvoiceNumber(inv)) return inv;
+        return '';
+    }
+    const fromInput = getInvoiceNumberForDisplay();
+    if (
+        fromInput
+        && fromInput !== 'Pending Zoho booking'
+        && !isAtlasPendingInvoiceNumber(fromInput)
+    ) {
+        return fromInput;
+    }
+    return '';
+}
+
+function setInvoiceNumberDisplay(number, { pendingZoho = false } = {}) {
+    const invInput = document.getElementById('invoice_number');
+    const zohoNo = document.getElementById('zoho_invoice_number');
+    const val = (number || '').trim();
+    if (val) {
+        setBaseInvoiceNumber(val);
+        if (zohoNo) zohoNo.value = val;
+        return;
+    }
+    if (invInput) {
+        invInput.dataset.baseNumber = '';
+        invInput.value = pendingZoho ? 'Pending Zoho booking' : '';
+        invInput.readOnly = true;
+    }
+    if (zohoNo && !val) zohoNo.value = '';
+}
+
 function getBaseInvoiceNumber() {
     const invInput = document.getElementById('invoice_number');
     if (!invInput) return '';
@@ -61,8 +103,6 @@ function applyInvoiceNumberForItemType() {
         invInput.value = '';
         return;
     }
-    // Additional invoices must follow the same auto-generated flow (fresh LPE sequence),
-    // not reuse the enquiry's main invoice number with an "-ADD" suffix.
     invInput.value = base;
 }
 
@@ -88,9 +128,11 @@ function clearZohoFields() {
 }
 
 function applyZohoFieldsFromInvoice(invData) {
-    const zohoNo = document.getElementById('zoho_invoice_number');
     const zohoDate = document.getElementById('zoho_invoice_date');
-    if (zohoNo) zohoNo.value = (invData?.zoho_invoice_number || '').trim();
+    const displayNo = effectiveInvoiceNumber(invData);
+    setInvoiceNumberDisplay(displayNo, {
+        pendingZoho: !!invData && !displayNo && (invData.invoice_number_pending_zoho || isAtlasPendingInvoiceNumber(invData.invoice_number)),
+    });
     if (zohoDate) zohoDate.value = invData?.zoho_invoice_date || '';
     if (invData?.id) recordedInvoiceId = invData.id;
     renderZohoArSyncPanel(invData);
@@ -211,6 +253,9 @@ async function pushInvoiceToZoho(forceRetry) {
                 `Invoice created in Zoho Books${body.zoho_invoice_number ? ` (${escapeHtml(body.zoho_invoice_number)})` : ''}.${notes}`,
                 'success'
             );
+        }
+        if (body.zoho_invoice_number) {
+            setInvoiceNumberDisplay(body.zoho_invoice_number);
         }
         await refreshInvoiceDetailsForSelection();
     } catch (e) {
@@ -467,26 +512,6 @@ async function prepareNewAdditionalInvoiceForm() {
     clearIrnField();
     clearZohoFields();
     updateInvoiceStatusPill();
-    await fetchNextInvoiceNumber(true);
-}
-
-async function fetchNextInvoiceNumber(force = false) {
-    if (hasSavedInvoice && !force) return;
-    const invoiceDate = document.getElementById('invoice_date')?.value;
-    const params = invoiceDate ? `?invoice_date=${encodeURIComponent(invoiceDate)}` : '';
-    try {
-        const res = await fetch(`${CONFIG.API_URL}/api/invoice/next-number${params}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.invoice_number) {
-            setBaseInvoiceNumber(data.invoice_number);
-            // Also set the visible value directly to avoid any stale state.
-            const invInput = document.getElementById('invoice_number');
-            if (invInput) invInput.value = String(data.invoice_number).trim();
-        }
-    } catch (err) {
-        console.error('Failed to fetch next invoice number:', err);
-    }
 }
 
 function applyBookingCancelledInvoiceMode() {
@@ -543,10 +568,8 @@ document.addEventListener('DOMContentLoaded', async function () {
     await loadZohoReceivablesStatus();
     await fetchAllData({ presetAdditionalDocId, presetCurrencyMode });
 
-    // Listen for invoice date changes to update due date and preview invoice number
     document.getElementById('invoice_date').addEventListener('change', function () {
         calculateDueDate();
-        fetchNextInvoiceNumber();
     });
 
     // Reload saved invoice per type (additional always gets a fresh number + empty IRN until saved)
@@ -876,10 +899,7 @@ async function refreshInvoiceDetailsForSelection() {
     if (invInput) invInput.readOnly = false;
 
     if (invData) {
-        if (invData.invoice_number) {
-            setBaseInvoiceNumber(invData.invoice_number);
-            if (invInput) invInput.readOnly = true;
-        }
+        if (invInput) invInput.readOnly = true;
         if (invData.customer_invoice_no && !getCustomerInvoiceNo()) {
             syncCustomerInvoiceFromShipper(invData.customer_invoice_no);
         }
@@ -903,7 +923,7 @@ async function refreshInvoiceDetailsForSelection() {
             await prepareNewAdditionalInvoiceForm();
         } else {
             clearIrnField();
-            await fetchNextInvoiceNumber(false);
+            clearInvoiceNumberFields();
         }
     }
 
@@ -997,7 +1017,7 @@ function calculateDueDate() {
 }
 
 async function generateInvoice(type = 'draft') {
-    const invoiceNumber = getInvoiceNumberForDisplay();
+    const invoiceNumber = effectiveInvoiceNumber() || (type === 'draft' ? 'DRAFT' : '');
     const invoiceData = {
         enquiry_id: enquiryId,
         place_of_supply: document.getElementById('place_of_supply').value,
@@ -1009,9 +1029,13 @@ async function generateInvoice(type = 'draft') {
 
     if (!invoiceData.invoice_number) {
         if (typeof showModal === 'function') {
-            showModal('Input Required', 'Invoice number is not ready yet. Please wait a moment and try again.', 'warning');
+            showModal(
+                'Book in Zoho first',
+                'Tax invoice PDF needs the Zoho invoice number. Save the invoice and book it in Zoho, or use Draft PDF before booking.',
+                'warning'
+            );
         } else {
-            alert('Invoice number is not ready yet. Please wait a moment and try again.');
+            alert('Book the invoice in Zoho to get an invoice number for the tax PDF.');
         }
         return;
     }
@@ -1084,8 +1108,6 @@ document.addEventListener('click', function (e) {
 });
 
 function confirmRecordInvoice() {
-    const invoiceNumber = getInvoiceNumberForDisplay() || getBaseInvoiceNumber() || 'next in series';
-
     // Check if Enquiry ID is present
     if (!enquiryId) {
         if (typeof showModal === 'function') showModal('Error', 'Enquiry ID is missing.', 'error');
@@ -1106,14 +1128,14 @@ function confirmRecordInvoice() {
     if (typeof showModal === 'function') {
         showModal(
             'Confirm Recording',
-            `Save this invoice? The system will assign invoice number <b>${invoiceNumber}</b> (or the next available in the LPE series).`,
+            'Save this invoice in Atlas? The <b>invoice number</b> will be taken from <b>Zoho Books</b> when you book it there.',
             'info',
             function () {
                 recordInvoice();
             }
         );
     } else {
-        if (confirm(`Save this invoice? The system will assign the next invoice number in the LPE series.`)) {
+        if (confirm('Save this invoice? The invoice number will come from Zoho when you book it there.')) {
             recordInvoice();
         }
     }
@@ -1145,7 +1167,6 @@ async function recordInvoice() {
                 : (currencyMode === 'inr' && isDualInvoicingClient()
                     ? 'INR invoice (INR charge lines only)'
                     : 'Main invoice')),
-        zoho_invoice_number: (document.getElementById('zoho_invoice_number')?.value || '').trim() || null,
         zoho_invoice_date: (document.getElementById('zoho_invoice_date')?.value || '').trim() || null,
     };
 
@@ -1186,9 +1207,9 @@ async function recordInvoice() {
             if (data.zoho_book_queued) {
                 setTimeout(() => refreshInvoiceDetailsForSelection(), 4500);
             }
-            setBaseInvoiceNumber(data.invoice_number);
-            const invInput = document.getElementById('invoice_number');
-            if (invInput) invInput.readOnly = true;
+            setInvoiceNumberDisplay(data.invoice_number, {
+                pendingZoho: !!data.invoice_number_pending_zoho,
+            });
             const hasIrn = !!(invoiceData.irn && String(invoiceData.irn).trim());
             const hasInvoiceNo = !!(data.invoice_number && String(data.invoice_number).trim());
             if (typeof notifyFinanceParentRefresh === 'function') {
