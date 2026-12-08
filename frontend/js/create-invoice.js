@@ -467,21 +467,22 @@ function renderZohoBookingPreview(data) {
     const currencyLabel = data.currency_label || 'INR';
     const gstApplicable = data.gst_applicable !== false;
 
+    const moneyCurr = currencyLabel;
     body.innerHTML = lines
         .map((line) => {
-            const lineCurr = (line.currency || currencyLabel).toUpperCase();
             const igstPct = line.igst_percent ?? 0;
             const igstCell = gstApplicable
-                ? `${formatPreviewMoney(line.igst_amount, lineCurr)} (${igstPct}%)`
+                ? `${formatPreviewMoney(line.igst_amount, moneyCurr)} (${igstPct}%)`
                 : '—';
+            const lineAmt = line.taxable_amount ?? line.amount;
             return `<tr>
                 <td>${line.index}</td>
                 <td>${zohoItemDescriptionCell(line.item_description, line.charge_description)}</td>
                 <td>${escapeHtml(line.hsn_sac || '—')}</td>
                 <td>${escapeHtml(line.qty_label || String(line.quantity ?? ''))}</td>
-                <td>${formatPreviewMoney(line.rate, lineCurr)}</td>
+                <td>${formatPreviewMoney(line.rate, moneyCurr)}</td>
                 <td>${igstCell}</td>
-                <td>${formatPreviewMoney(line.taxable_amount, lineCurr)}</td>
+                <td>${formatPreviewMoney(lineAmt, moneyCurr)}</td>
             </tr>`;
         })
         .join('');

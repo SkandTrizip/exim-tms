@@ -332,6 +332,25 @@ def _client_gst_applicable_for_enquiry(db: Session, enquiry_id: int) -> bool:
     return True if master is None else (master.gst_applicable is not False)
 
 
+def _zoho_preview_rate_currency(
+    *,
+    usd_line_invoice: bool,
+    unit_rate_foreign: float,
+    taxable_amt: float,
+    quantity: float,
+    currency_label: str,
+) -> tuple[float, str]:
+    """
+    Zoho Books line rate matches invoice currency.
+    INR invoices: rate is INR per unit (taxable / qty), not the quote USD rate.
+    """
+    if usd_line_invoice:
+        return round(unit_rate_foreign, 2), currency_label
+    qty = float(quantity or 0)
+    divisor = qty if qty > 0 else 1.0
+    return round(taxable_amt / divisor, 2), currency_label
+
+
 def build_zoho_booking_preview(
     db: Session,
     enquiry_id: int,
@@ -431,6 +450,13 @@ def build_zoho_booking_preview(
                 grand_taxable += taxable_amt
                 grand_igst += igst_amt
                 grand_total += line_total
+                preview_rate, preview_curr = _zoho_preview_rate_currency(
+                    usd_line_invoice=usd_line_invoice,
+                    unit_rate_foreign=vendor_rate,
+                    taxable_amt=taxable_amt,
+                    quantity=qty,
+                    currency_label=currency_label,
+                )
                 lines.append(
                     {
                         "index": sn,
@@ -439,8 +465,8 @@ def build_zoho_booking_preview(
                         "hsn_sac": sac_code,
                         "quantity": qty,
                         "qty_label": f"{qty:g} unit" if qty != 1 else "1",
-                        "rate": round(vendor_rate, 2),
-                        "currency": line_curr,
+                        "rate": preview_rate,
+                        "currency": preview_curr,
                         "taxable_amount": round(taxable_amt, 2),
                         "igst_percent": gst_pct if gst_applicable else 0,
                         "igst_amount": round(igst_amt, 2),
@@ -494,16 +520,24 @@ def build_zoho_booking_preview(
             grand_taxable += taxable_amt
             grand_igst += igst_amt
             grand_total += line_total
+            add_qty = 1.0
+            preview_rate, preview_curr = _zoho_preview_rate_currency(
+                usd_line_invoice=usd_line_invoice,
+                unit_rate_foreign=curr_amt,
+                taxable_amt=taxable_amt,
+                quantity=add_qty,
+                currency_label=currency_label,
+            )
             lines.append(
                 {
                     "index": sn,
                     "item_description": _zoho_display_description(desc_val),
                     "charge_description": desc_val,
                     "hsn_sac": sac_code,
-                    "quantity": 1.0,
+                    "quantity": add_qty,
                     "qty_label": "1 unit",
-                    "rate": round(curr_amt, 2),
-                    "currency": curr,
+                    "rate": preview_rate,
+                    "currency": preview_curr,
                     "taxable_amount": round(taxable_amt, 2),
                     "igst_percent": gst_pct if gst_applicable else 0,
                     "igst_amount": round(igst_amt, 2),
