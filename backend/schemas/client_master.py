@@ -31,6 +31,8 @@ class ClientMasterBase(BaseModel):
     payment_terms: Optional[str] = None
     credit_amount: Optional[float] = None
     credit_period: Optional[int] = None
+    zoho_customer_id: Optional[str] = None
+    zoho_client_code: Optional[str] = None
     contact_person_logistics: Optional[str] = None
     contact_no_logistics: Optional[str] = None
     email_id_logistics: Optional[str] = None

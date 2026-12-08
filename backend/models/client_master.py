@@ -38,6 +38,8 @@ class ClientMaster(Base):
     credit_amount = Column(Float, nullable=True)
     credit_period = Column(Integer, nullable=True) # Days
     zoho_customer_id = Column(String, nullable=True)
+    # Zoho Books contact_number (customer / contact code shown in Zoho UI)
+    zoho_client_code = Column(String, nullable=True)
     
     # Tracking
     created_by = Column(String)

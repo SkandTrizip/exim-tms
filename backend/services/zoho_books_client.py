@@ -122,10 +122,23 @@ def _list_contacts(*, contact_type: str, search_text: str) -> List[Dict[str, Any
     return list(data.get("contacts") or [])
 
 
-def _fetch_contact_gstin(contact_id: str) -> str:
+def _contact_number(contact: Dict[str, Any]) -> str:
+    return (contact.get("contact_number") or "").strip()
+
+
+def _fetch_contact(contact_id: str) -> Dict[str, Any]:
     data = books_request("GET", f"contacts/{contact_id}")
     contact = data.get("contact") or {}
-    return _contact_gstin(contact)
+    return contact if isinstance(contact, dict) else {}
+
+
+def _fetch_contact_gstin(contact_id: str) -> str:
+    return _contact_gstin(_fetch_contact(contact_id))
+
+
+def fetch_contact_number(contact_id: str) -> str:
+    """Zoho Books contact_number for a contact id."""
+    return _contact_number(_fetch_contact(contact_id))
 
 
 def _select_contact_id_by_gstin(
@@ -145,6 +158,84 @@ def _select_contact_id_by_gstin(
         return matched_ids[0]
     if len(matched_ids) > 1:
         return None
+    return None
+
+
+def _contact_ids_with_contact_number(
+    contacts: List[Dict[str, Any]], contact_number: str
+) -> List[str]:
+    target = (contact_number or "").strip().casefold()
+    if not target:
+        return []
+    matched_ids: List[str] = []
+    for c in contacts:
+        if _contact_number(c).casefold() != target:
+            continue
+        cid = c.get("contact_id")
+        if cid is not None:
+            matched_ids.append(str(cid))
+    return matched_ids
+
+
+def _list_customer_contacts_for_contact_number(contact_number: str) -> List[Dict[str, Any]]:
+    """List Zoho customer contacts that may match a contact_number (e.g. LP_C0220)."""
+    code = (contact_number or "").strip()
+    if not code:
+        return []
+    merged: List[Dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    def add_all(contacts: List[Dict[str, Any]]) -> None:
+        for c in contacts:
+            cid = c.get("contact_id")
+            if cid is None:
+                continue
+            key = str(cid)
+            if key in seen_ids:
+                continue
+            seen_ids.add(key)
+            merged.append(c)
+
+    try:
+        data = books_request(
+            "GET",
+            "contacts",
+            params={
+                "contact_type": "customer",
+                "contact_number": code,
+            },
+        )
+        add_all(list(data.get("contacts") or []))
+    except ZohoBooksError:
+        pass
+
+    add_all(_list_contacts(contact_type="customer", search_text=code))
+    return merged
+
+
+def search_customer_contact_id_by_client_code(client_code: str) -> Optional[str]:
+    """Find a customer contact id by Zoho Books ``contact_number`` (e.g. LP_C0220)."""
+    code = (client_code or "").strip()
+    if not code:
+        return None
+    target = code.casefold()
+    contacts = _list_customer_contacts_for_contact_number(code)
+    matched_ids = _contact_ids_with_contact_number(contacts, code)
+    if len(matched_ids) == 1:
+        return matched_ids[0]
+    if len(matched_ids) > 1:
+        return None
+    for c in contacts[:15]:
+        cid = c.get("contact_id")
+        if cid is None:
+            continue
+        if _contact_number(c).casefold() == target:
+            continue
+        try:
+            if fetch_contact_number(str(cid)).casefold() == target:
+                return str(cid)
+        except ZohoBooksError:
+            continue
     return None
 
 

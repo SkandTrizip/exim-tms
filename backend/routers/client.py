@@ -137,6 +137,8 @@ def get_all_client_masters(db: Session = Depends(get_db)):
             "credit_amount": m.credit_amount,
             "payment_terms": m.payment_terms,
             "status": m.status,
+            "zoho_customer_id": m.zoho_customer_id,
+            "zoho_client_code": m.zoho_client_code,
         }
         result.append(d)
     return result

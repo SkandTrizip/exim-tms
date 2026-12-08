@@ -552,6 +552,16 @@ async function handleMasterSubmit(e) {
         if (payload[k] === '' || payload[k] === null || payload[k] === undefined) delete payload[k];
     });
 
+    const zohoClientCode = val('m_zoho_client_code').trim();
+    const zohoContactId = val('m_zoho_customer_id').trim();
+    if (masterId) {
+        payload.zoho_client_code = zohoClientCode || null;
+        payload.zoho_customer_id = zohoContactId || null;
+    } else {
+        if (zohoClientCode) payload.zoho_client_code = zohoClientCode;
+        if (zohoContactId) payload.zoho_customer_id = zohoContactId;
+    }
+
     try {
         const url = masterId
             ? `${API}/api/client/masters/${masterId}`
@@ -665,7 +675,8 @@ async function editClient(id, viewOnly = false) {
             'm_credit_amount', 'm_credit_period',
             'm_contact_person_logistics', 'm_contact_no_logistics', 'm_email_id_logistics',
             'm_contact_person_finance', 'm_contact_no_finance', 'm_email_id_finance',
-            'm_sales_branch', 'm_sales_person', 'm_cs_name', 'm_created_by'
+            'm_sales_branch', 'm_sales_person', 'm_cs_name', 'm_created_by',
+            'm_zoho_client_code', 'm_zoho_customer_id',
         ];
 
         fields.forEach((f) => {
@@ -847,6 +858,14 @@ async function openSummary(id) {
                     ['Payment Terms', c.payment_terms],
                     ['Credit Amount', c.credit_amount],
                     ['Credit Period', c.credit_period]
+                ]
+            },
+            {
+                title: 'Zoho Books',
+                icon: 'link',
+                fields: [
+                    ['Zoho client code', c.zoho_client_code],
+                    ['Zoho contact ID', c.zoho_customer_id],
                 ]
             }
         ];

@@ -151,6 +151,18 @@ def _resolve_customer_contact_id(db: Session, enquiry_id: int) -> Tuple[str, str
         if not master:
             master = db.query(ClientMaster).filter(ClientMaster.origin_id == origin.id).first()
 
+    zoho_client_code = (getattr(master, "zoho_client_code", None) or "").strip() if master else ""
+    if zoho_client_code:
+        contact_id = zoho_books_client.search_customer_contact_id_by_client_code(
+            zoho_client_code
+        )
+        if contact_id:
+            return contact_id, display
+        raise ValueError(
+            f"No Zoho customer with contact_number '{zoho_client_code}'. "
+            "Set Client Master → Zoho client code to the Zoho Books Contact # (e.g. LP_C0220)."
+        )
+
     zoho_customer_id = getattr(master, "zoho_customer_id", None) if master else None
     if zoho_customer_id:
         return str(zoho_customer_id), display
@@ -170,8 +182,7 @@ def _resolve_customer_contact_id(db: Session, enquiry_id: int) -> Tuple[str, str
         )
         raise ValueError(
             f"No Zoho customer contact found for {gst_hint}name '{display}'. "
-            "Create the customer in Zoho Books with the same GSTIN as on the Atlas tax "
-            "invoice (client origin GST number), or set zoho_customer_id on client master."
+            "Set Zoho client code (contact_number, e.g. LP_C0220) or Zoho contact ID on client master."
         )
     return contact_id, display
 
@@ -199,6 +210,15 @@ def _persist_zoho_customer_id_after_sync(
             )
         return
     master.zoho_customer_id = cid
+    if not (getattr(master, "zoho_client_code", None) or "").strip():
+        try:
+            cn = zoho_books_client.fetch_contact_number(cid)
+            if cn:
+                master.zoho_client_code = cn
+        except zoho_books_client.ZohoBooksError:
+            logger.debug(
+                "Could not fetch Zoho contact_number for contact id=%s", cid, exc_info=True
+            )
     logger.info(
         "Saved zoho_customer_id=%s on client_master id=%s (enquiry_id=%s)",
         cid,

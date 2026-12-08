@@ -1,4 +1,5 @@
 from backend.services.zoho_books_client import (
+    _contact_ids_with_contact_number,
     _select_contact_id_by_gstin,
     normalize_gstin,
 )
@@ -23,6 +24,15 @@ def test_select_contact_id_by_gstin_ambiguous_returns_none():
         {"contact_id": "2", "gst_no": "24AADCV0873A1ZR"},
     ]
     assert _select_contact_id_by_gstin(contacts, "24AADCV0873A1ZR") is None
+
+
+def test_contact_ids_with_contact_number_exact_match():
+    contacts = [
+        {"contact_id": "99", "contact_number": "LP_C0220"},
+        {"contact_id": "100", "contact_number": "LP_C0221"},
+    ]
+    assert _contact_ids_with_contact_number(contacts, "LP_C0220") == ["99"]
+    assert _contact_ids_with_contact_number(contacts, "lp_c0220") == ["99"]
 
 
 def test_select_contact_id_by_gstin_no_match_returns_none():

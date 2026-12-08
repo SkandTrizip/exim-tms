@@ -679,6 +679,25 @@
                         </div>
                     </div>
 
+                    <div class="section-label"><i class="fas fa-link"></i> Zoho Books</div>
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label for="m_zoho_client_code">Zoho client code</label>
+                            <input type="text" id="m_zoho_client_code" placeholder="e.g. LP_C0220 (Zoho contact_number)"
+                                autocomplete="off" inputmode="text">
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label for="m_zoho_customer_id">Zoho contact ID</label>
+                            <input type="text" id="m_zoho_customer_id" placeholder="e.g. 1703884000007441111"
+                                autocomplete="off" inputmode="numeric">
+                            <p style="font-size:12px;color:var(--text-tertiary);margin:6px 0 0;line-height:1.4;">
+                                Optional. Zoho client code must match Zoho Books contact_number (e.g. LP_C0220)
+                                and is used first for invoice booking. Contact ID is optional or auto-filled
+                                after a successful sync.
+                            </p>
+                        </div>
+                    </div>
+
                     <div class="section-label"><i class="fas fa-truck"></i> Logistics Contact</div>
                     <div class="form-grid-3">
                         <div class="form-group">

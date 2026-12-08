@@ -60,6 +60,7 @@ _column_migrations = [
     ("invoices", "zoho_credit_note_number", "VARCHAR"),
     ("client_master", "customer_invoicing_type", "VARCHAR DEFAULT 'standard'"),
     ("client_master", "zoho_customer_id", "VARCHAR"),
+    ("client_master", "zoho_client_code", "VARCHAR"),
     ("client_master", "gst_applicable", "BOOLEAN DEFAULT true"),
     ("quotes", "initial_quote_snapshot", "TEXT"),
     ("quotes", "final_quote_snapshot", "TEXT"),
