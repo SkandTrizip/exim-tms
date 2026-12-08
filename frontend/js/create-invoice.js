@@ -3,6 +3,7 @@ let clientData = null;
 let creditPeriod = 0;
 let hasSavedInvoice = false;
 let additionalDocs = [];
+let zohoBookInFlight = false;
 /** @type {'standard'|'dual_usd_inr'} */
 let customerInvoicingType = 'standard';
 let bookingCancelledForTrip = false;
@@ -229,11 +230,18 @@ function renderZohoArSyncPanel(invData) {
             `<p style="margin:6px 0 0;font-size:11px;color:var(--text-tertiary);">Invoice is saved in Atlas only until Zoho books successfully.</p>`;
         return;
     }
+    if (st === 'pending' || st === 'queued') {
+        inner.innerHTML =
+            `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--pending">Booking in Zoho…</span>` +
+            `<p style="margin:8px 0 0;font-size:12px;color:var(--text-secondary);">` +
+            `Auto-booking is running. Refresh shortly — do not book again or Zoho may get a duplicate invoice.</p>` +
+            (isAdditional ? '' : `<div class="ci-zoho-ar-actions" style="margin-top:8px;">${supplementaryActionsHtml()}</div>`);
+        return;
+    }
     const bookLabel = isAdditional ? 'Book supplementary in Zoho' : 'Book in Zoho';
-    const pendingLabel = st === 'pending' ? 'Booking in Zoho…' : 'Not in Zoho yet';
     inner.innerHTML =
-        `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--pending">${pendingLabel}</span> ` +
-        `<button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:11px;margin-left:8px;" onclick="pushInvoiceToZoho(${st === 'pending' ? 'true' : 'false'})">${st === 'pending' ? 'Retry Zoho' : escapeHtml(bookLabel)}</button>` +
+        `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--pending">Not in Zoho yet</span> ` +
+        `<button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:11px;margin-left:8px;" onclick="pushInvoiceToZoho(false)">${escapeHtml(bookLabel)}</button>` +
         (isAdditional ? '' : `<div class="ci-zoho-ar-actions" style="margin-top:8px;">${supplementaryActionsHtml()}</div>`);
 }
 
@@ -244,6 +252,19 @@ async function pushInvoiceToZoho(forceRetry) {
         else alert('Save the invoice first.');
         return;
     }
+    if (zohoBookInFlight) return;
+    const st = String(lastZohoSyncStatus || '').toLowerCase();
+    if (st === 'pending' || st === 'queued') {
+        if (typeof showModal === 'function') {
+            showModal('Please wait', 'Zoho booking is already in progress. Refresh in a few seconds.', 'info');
+        }
+        return;
+    }
+    if (st === 'synced') {
+        await refreshInvoiceDetailsForSelection();
+        return;
+    }
+    zohoBookInFlight = true;
     const token = localStorage.getItem('token') || '';
     const headers = token
         ? { Authorization: `Bearer ${token}` }
@@ -278,6 +299,8 @@ async function pushInvoiceToZoho(forceRetry) {
         console.error(e);
         if (typeof showModal === 'function') showModal('Error', 'Network error while booking in Zoho.', 'error');
         else alert('Network error');
+    } finally {
+        zohoBookInFlight = false;
     }
 }
 

@@ -201,7 +201,7 @@ def record_invoice(
         status.inv_raised = datetime.datetime.now()
 
         if ZOHO_RECEIVABLES_ENABLED and ZOHO_AUTO_BOOK_INVOICES:
-            new_invoice.zoho_sync_status = "pending"
+            new_invoice.zoho_sync_status = "queued"
 
         db.commit()
         db.refresh(new_invoice)

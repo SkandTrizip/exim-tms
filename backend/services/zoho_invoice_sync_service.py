@@ -392,22 +392,48 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
     if not zoho_is_configured():
         raise ValueError("Zoho Books is not configured on the server.")
 
-    row = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    row = (
+        db.query(Invoice)
+        .filter(Invoice.id == invoice_id)
+        .with_for_update()
+        .first()
+    )
     if not row:
         raise ValueError("Invoice not found")
+
+    books_id_existing = (row.zoho_books_invoice_id or "").strip()
+    if books_id_existing:
+        st_heal = (row.zoho_sync_status or "").strip().lower()
+        if st_heal != "synced":
+            row.zoho_sync_status = "synced"
+            row.zoho_sync_error = None
+            db.commit()
+            db.refresh(row)
+        return row
 
     st = (row.zoho_sync_status or "").strip().lower()
     if st in ("cancelled", "credited"):
         raise ValueError(
             "This invoice was cancelled or credited in Zoho. Record a new Atlas invoice to book again."
         )
-    if row.zoho_books_invoice_id and st == "synced" and not force:
-        return row
+    if st == "pending":
+        raise ValueError(
+            "Zoho booking is already in progress. Wait a few seconds and refresh — "
+            "do not book again or a duplicate invoice may be created in Zoho."
+        )
+    if st == "failed" and not force:
+        raise ValueError(
+            "Previous Zoho booking failed. Use Retry to book again, or refresh for the latest status."
+        )
+    if st not in ("queued", "failed", ""):
+        raise ValueError(
+            f"Cannot book this invoice in Zoho while sync status is '{row.zoho_sync_status}'."
+        )
 
-    if st in ("failed", "pending", "") and not row.zoho_books_invoice_id:
-        row.zoho_sync_status = "pending"
-        row.zoho_sync_error = None
-        db.flush()
+    row.zoho_sync_status = "pending"
+    row.zoho_sync_error = None
+    db.commit()
+    db.refresh(row)
 
     try:
         ctx = _load_zoho_invoice_context(db, row)

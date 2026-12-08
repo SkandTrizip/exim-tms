@@ -37,7 +37,7 @@ Sources: shipment status (master B/L, vessel, voyage, POL, POD), then accepted q
 
 ## Receivable invoices (client → Zoho)
 
-On **Create Invoice**, after **Record Invoice**, Atlas can push to Zoho Books with line items from the preview.
+On **Create Invoice**, after **Record Invoice**, Atlas can push to Zoho Books with line items from the preview. While status is **queued** or **pending**, do not click **Book in Zoho** again (auto-book may already be running) — that can create duplicate invoices in Zoho.
 
 **Invoice notes** (required format):
 
