@@ -27,15 +27,28 @@ def resolve_display_invoice_number(
     *,
     invoice_number: Optional[str] = None,
     zoho_invoice_number: Optional[str] = None,
+    zoho_books_invoice_id: Optional[str] = None,
 ) -> Optional[str]:
-    """Prefer Zoho number; hide internal ATLAS pending placeholders."""
+    """Prefer Zoho number; hide internal/local placeholders until booked in Zoho."""
     zoho = (zoho_invoice_number or "").strip()
     if zoho:
         return zoho
     inv = (invoice_number or "").strip()
     if not inv or is_atlas_pending_invoice_number(inv):
         return None
+    booked = bool((zoho_books_invoice_id or "").strip())
+    if is_legacy_lpe_invoice_number(inv) and not booked:
+        return None
     return inv
+
+
+def prepare_invoice_row_for_zoho_booking(row) -> None:
+    """Clear local/LPE numbers so Zoho Books assigns the canonical invoice number."""
+    if (getattr(row, "zoho_books_invoice_id", None) or "").strip():
+        return
+    row.zoho_invoice_number = None
+    if not is_atlas_pending_invoice_number(row.invoice_number):
+        row.invoice_number = atlas_pending_invoice_number(row.id)
 
 
 def apply_zoho_books_invoice_number(row, books_number: Optional[str]) -> None:

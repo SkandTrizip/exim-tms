@@ -14,7 +14,10 @@ from backend.models.shipment_status import ShipmentStatus
 from backend.services import zoho_books_client
 from backend.services.zoho_token_service import zoho_is_configured, zoho_receivables_enabled
 from backend.utils.client_utils import strip_branch_suffix
-from backend.services.invoice_service import apply_zoho_books_invoice_number
+from backend.services.invoice_service import (
+    apply_zoho_books_invoice_number,
+    prepare_invoice_row_for_zoho_booking,
+)
 from backend.utils.logger import logger
 
 
@@ -343,6 +346,8 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
     due_date = row.payment_due_date.isoformat() if row.payment_due_date else None
 
     zoho_ref = ref_no[:100] if ref_no else None
+    prepare_invoice_row_for_zoho_booking(row)
+    db.flush()
     try:
         resp = zoho_books_client.create_invoice(
             customer_id=customer_id,
@@ -376,7 +381,7 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
             "Zoho invoice created for TMS invoice id=%s zoho_id=%s lr_no=%s notes=%s",
             row.id,
             books_id,
-            lr_no or "-",
+            ref_no or "-",
             notes[:120],
         )
         return row

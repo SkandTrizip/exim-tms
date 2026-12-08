@@ -258,6 +258,7 @@ def global_search(
                     resolve_display_invoice_number(
                         invoice_number=latest_invoice.invoice_number,
                         zoho_invoice_number=latest_invoice.zoho_invoice_number,
+                        zoho_books_invoice_id=latest_invoice.zoho_books_invoice_id,
                     )
                     if latest_invoice
                     else None

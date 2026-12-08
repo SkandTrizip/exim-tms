@@ -147,10 +147,7 @@ def record_invoice(
         allowed_fields = set(Invoice.__table__.columns.keys())
         payload = {k: v for k, v in invoice.dict().items() if k in allowed_fields}
         payload.pop("invoice_number", None)
-        manual_zoho = (payload.get("zoho_invoice_number") or "").strip()
-        if manual_zoho:
-            payload["invoice_number"] = manual_zoho[:50]
-            payload["zoho_invoice_number"] = manual_zoho[:50]
+        payload.pop("zoho_invoice_number", None)
         payload["item_type"] = item_type
         cm_saved = (payload.get("currency_mode") or "").strip().lower()
         payload["bank_account"] = (
@@ -203,6 +200,9 @@ def record_invoice(
             db.add(status)
         status.inv_raised = datetime.datetime.now()
 
+        if ZOHO_RECEIVABLES_ENABLED and ZOHO_AUTO_BOOK_INVOICES:
+            new_invoice.zoho_sync_status = "pending"
+
         db.commit()
         db.refresh(new_invoice)
         if (
@@ -214,6 +214,7 @@ def record_invoice(
         display_number = resolve_display_invoice_number(
             invoice_number=new_invoice.invoice_number,
             zoho_invoice_number=new_invoice.zoho_invoice_number,
+            zoho_books_invoice_id=new_invoice.zoho_books_invoice_id,
         )
         logger.info(
             "Successfully recorded invoice id=%s number=%s",
@@ -282,6 +283,7 @@ def get_invoice_details(
     display_no = resolve_display_invoice_number(
         invoice_number=invoice.invoice_number,
         zoho_invoice_number=invoice.zoho_invoice_number,
+        zoho_books_invoice_id=invoice.zoho_books_invoice_id,
     )
     return {
         "id": invoice.id,
@@ -629,6 +631,7 @@ def list_all_invoices(db: Session = Depends(get_db)):
             "invoice_number": resolve_display_invoice_number(
                 invoice_number=inv.invoice_number,
                 zoho_invoice_number=inv.zoho_invoice_number,
+                zoho_books_invoice_id=inv.zoho_books_invoice_id,
             ),
             "invoice_number_pending_zoho": is_atlas_pending_invoice_number(inv.invoice_number),
             "invoice_date": inv.invoice_date,

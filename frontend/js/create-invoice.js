@@ -38,12 +38,19 @@ function isAtlasPendingInvoiceNumber(value) {
 }
 
 /** Canonical invoice number for display and PDFs (from Zoho, not internal placeholders). */
+function isLegacyLpeInvoiceNumber(value) {
+    return /^LPE\/\d{2}-\d{2}\//i.test((value || '').trim());
+}
+
 function effectiveInvoiceNumber(invData) {
     if (invData) {
         const zoho = (invData.zoho_invoice_number || '').trim();
         if (zoho) return zoho;
+        const booked = !!(invData.zoho_books_invoice_id || '').trim();
         const inv = (invData.invoice_number || '').trim();
-        if (inv && !isAtlasPendingInvoiceNumber(inv)) return inv;
+        if (inv && !isAtlasPendingInvoiceNumber(inv) && !(isLegacyLpeInvoiceNumber(inv) && !booked)) {
+            return inv;
+        }
         return '';
     }
     const fromInput = getInvoiceNumberForDisplay();
@@ -1143,6 +1150,10 @@ function confirmRecordInvoice() {
 }
 
 async function recordInvoice() {
+    clearInvoiceNumberFields();
+    const zohoNoEl = document.getElementById('zoho_invoice_number');
+    if (zohoNoEl) zohoNoEl.value = '';
+
     const customerInvNo = getCustomerInvoiceNo();
     const itemType = getSelectedItemType();
     const additionalDocId = itemType === 'additional' ? getSelectedAdditionalDocId() : null;
@@ -1206,13 +1217,15 @@ async function recordInvoice() {
             updateInvoiceStatusPill();
             renderZohoArSyncPanel({ id: data.id, zoho_sync_status: data.zoho_book_queued ? 'pending' : null });
             if (data.zoho_book_queued) {
-                setTimeout(() => refreshInvoiceDetailsForSelection(), 4500);
+                [2, 5, 10, 20].forEach((sec) => {
+                    setTimeout(() => refreshInvoiceDetailsForSelection(), sec * 1000);
+                });
             }
             setInvoiceNumberDisplay(data.invoice_number, {
                 pendingZoho: !!data.invoice_number_pending_zoho,
             });
             const hasIrn = !!(invoiceData.irn && String(invoiceData.irn).trim());
-            const hasInvoiceNo = !!(data.invoice_number && String(data.invoice_number).trim());
+            const hasInvoiceNo = !!(data.invoice_number && String(data.invoice_number).trim() && !data.invoice_number_pending_zoho);
             if (typeof notifyFinanceParentRefresh === 'function') {
                 notifyFinanceParentRefresh({
                     close: true,

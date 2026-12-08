@@ -19,6 +19,7 @@ def _display_invoice_number(inv: Invoice) -> Optional[str]:
     return resolve_display_invoice_number(
         invoice_number=inv.invoice_number,
         zoho_invoice_number=inv.zoho_invoice_number,
+        zoho_books_invoice_id=inv.zoho_books_invoice_id,
     )
 
 IST = ZoneInfo("Asia/Kolkata")
