@@ -8,4 +8,4 @@ def test_receivable_notes_format():
         vessel="CMA CGM MEDEA",
         reference_number="EID1002622",
     )
-    assert notes == "MUNDRA to CAUCEDO, Vessel-CMA CGM MEDEA, Reference Number-EID1002622"
+    assert notes == "MUNDRA to CAUCEDO, Vessel-CMA CGM MEDEA, Master Number-EID1002622"

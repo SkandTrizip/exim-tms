@@ -32,7 +32,7 @@ def format_receivable_invoice_notes(
     reference_number: Optional[str] = None,
     master_number: Optional[str] = None,
 ) -> str:
-    """Zoho AR invoice notes: Origin to Destination, Vessel, Reference Number."""
+    """Zoho AR invoice notes: Origin to Destination, Vessel, Master Number."""
     segments: list[str] = []
     o = (origin or "").strip()
     d = (destination or "").strip()
@@ -49,7 +49,7 @@ def format_receivable_invoice_notes(
 
     ref = (reference_number or master_number or "").strip()
     if ref:
-        segments.append(f"Reference Number-{ref}")
+        segments.append(f"Master Number-{ref}")
 
     return ", ".join(segments)[:1000]
 
