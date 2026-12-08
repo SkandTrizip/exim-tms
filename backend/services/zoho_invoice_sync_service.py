@@ -61,7 +61,7 @@ def _port_label(value: Optional[str]) -> str:
 
 
 def shipment_reference_number_for_enquiry(db: Session, enquiry_id: int) -> str:
-    """Zoho Books reference_number / LR No. = tracking master_number (e.g. EID1002622)."""
+    """Zoho Books invoice ``reference_number`` (LR / master no.) = tracking master_number."""
     status = (
         db.query(ShipmentStatus).filter(ShipmentStatus.enquiry_id == enquiry_id).first()
     )
@@ -69,7 +69,7 @@ def shipment_reference_number_for_enquiry(db: Session, enquiry_id: int) -> str:
 
 
 def lr_no_for_enquiry(db: Session, enquiry_id: int) -> str:
-    """Alias for shipment_reference_number_for_enquiry (LR No. custom field)."""
+    """Alias for shipment_reference_number_for_enquiry (Zoho invoice reference_number)."""
     return shipment_reference_number_for_enquiry(db, enquiry_id)
 
 
@@ -359,7 +359,7 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
             notes=notes,
             # Omit place_of_supply so Zoho uses the customer's place_of_contact (GST master).
             currency_code=currency_code if currency_code != "INR" else None,
-            custom_fields=custom_fields or None,
+            custom_fields=custom_fields if custom_fields else None,
         )
         inv = resp.get("invoice") or {}
         books_id = str(inv.get("invoice_id") or "")

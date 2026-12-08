@@ -199,15 +199,21 @@ def resolve_invoice_lr_no_custom_field_id() -> Optional[str]:
 
 
 def build_lr_no_custom_fields(lr_no: str) -> List[Dict[str, Any]]:
-    """Custom fields payload for Zoho invoice LR No."""
+    """Optional extra LR custom field — only when ``ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID`` is set.
+
+    LR / master number is always sent on the Zoho invoice ``reference_number`` field
+    (see ``shipment_reference_number_for_enquiry``). Do not send a label-based custom
+    field unless the org has one configured by id (avoids Zoho validation errors).
+    """
     value = (lr_no or "").strip()
-    if not value:
+    if not value or not ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID:
         return []
-    field_id = resolve_invoice_lr_no_custom_field_id()
-    if field_id:
-        return [{"customfield_id": field_id, "value": value[:255]}]
-    label = (ZOHO_INVOICE_LR_NO_FIELD_LABEL or "LR No.").strip()
-    return [{"label": label, "value": value[:255]}]
+    return [
+        {
+            "customfield_id": ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID,
+            "value": value[:255],
+        }
+    ]
 
 
 def create_invoice(

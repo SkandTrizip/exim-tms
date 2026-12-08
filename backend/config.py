@@ -69,7 +69,7 @@ ZOHO_AUTO_BOOK_BILLS = (os.getenv("ZOHO_AUTO_BOOK_BILLS") or "").strip().lower()
     "true",
     "yes",
 )
-# Zoho Invoice LR custom field (optional; same value as Books reference_number from tracking master_number)
+# Optional Zoho Invoice custom field id for LR (default: LR goes on invoice reference_number only)
 ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID = (os.getenv("ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID") or "").strip()
 ZOHO_INVOICE_LR_NO_FIELD_LABEL = (os.getenv("ZOHO_INVOICE_LR_NO_FIELD_LABEL") or "LR No.").strip()
 _zoho_utr_poll = (os.getenv("ZOHO_UTR_POLL_INTERVAL_MINUTES") or "").strip()
