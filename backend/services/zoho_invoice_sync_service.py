@@ -16,6 +16,10 @@ from backend.models.quote import Quote
 from backend.models.shipment_status import ShipmentStatus
 from backend.services import zoho_books_client
 from backend.services.zoho_token_service import zoho_is_configured, zoho_receivables_enabled
+from backend.services.client_invoicing_service import (
+    get_client_master_for_enquiry,
+    get_customer_gstin_for_enquiry,
+)
 from backend.utils.client_utils import strip_branch_suffix
 from backend.services.invoice_service import (
     apply_zoho_books_invoice_number,
@@ -151,13 +155,56 @@ def _resolve_customer_contact_id(db: Session, enquiry_id: int) -> Tuple[str, str
     if zoho_customer_id:
         return str(zoho_customer_id), display
 
-    contact_id = zoho_books_client.search_customer_contact_id(display)
+    gstin = get_customer_gstin_for_enquiry(db, enquiry_id) or ""
+
+    contact_id: Optional[str] = None
+    if gstin:
+        contact_id = zoho_books_client.search_customer_contact_id_by_gstin(gstin)
     if not contact_id:
+        contact_id = zoho_books_client.search_customer_contact_id(display)
+    if not contact_id:
+        gst_hint = (
+            f"GSTIN '{zoho_books_client.normalize_gstin(gstin)}' or "
+            if gstin
+            else ""
+        )
         raise ValueError(
-            f"No Zoho customer contact found for '{display}'. "
-            "Create the customer in Zoho Books with the same name."
+            f"No Zoho customer contact found for {gst_hint}name '{display}'. "
+            "Create the customer in Zoho Books with the same GSTIN as on the Atlas tax "
+            "invoice (client origin GST number), or set zoho_customer_id on client master."
         )
     return contact_id, display
+
+
+def _persist_zoho_customer_id_after_sync(
+    db: Session,
+    enquiry_id: int,
+    zoho_contact_id: str,
+) -> None:
+    """Store resolved Zoho customer contact on client master for later bookings."""
+    master = get_client_master_for_enquiry(db, enquiry_id)
+    if not master:
+        return
+    cid = (zoho_contact_id or "").strip()
+    if not cid:
+        return
+    existing = (getattr(master, "zoho_customer_id", None) or "").strip()
+    if existing:
+        if existing != cid:
+            logger.warning(
+                "client_master id=%s zoho_customer_id=%s unchanged; sync used %s",
+                master.id,
+                existing,
+                cid,
+            )
+        return
+    master.zoho_customer_id = cid
+    logger.info(
+        "Saved zoho_customer_id=%s on client_master id=%s (enquiry_id=%s)",
+        cid,
+        master.id,
+        enquiry_id,
+    )
 
 
 def _mark_invoice_sync(
@@ -385,6 +432,7 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
             books_number=books_number,
             error=None,
         )
+        _persist_zoho_customer_id_after_sync(db, row.enquiry_id, customer_id)
         if not row.zoho_invoice_date and row.invoice_date:
             row.zoho_invoice_date = row.invoice_date
         db.commit()

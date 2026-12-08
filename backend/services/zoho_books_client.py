@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -84,20 +85,101 @@ def books_request(
     return data if isinstance(data, dict) else {}
 
 
+def normalize_gstin(value: Optional[str]) -> str:
+    """Normalize GSTIN for comparison (strip whitespace, uppercase)."""
+    if not value:
+        return ""
+    return re.sub(r"\s+", "", str(value).strip()).upper()
+
+
+def _contact_gstin(contact: Dict[str, Any]) -> str:
+    """GSTIN from a Zoho contact payload (list or detail)."""
+    for key in ("gst_no", "gstin", "GSTIN", "tax_reg_no"):
+        raw = contact.get(key)
+        if raw:
+            return normalize_gstin(str(raw))
+    tax_info = contact.get("tax_info")
+    if isinstance(tax_info, dict):
+        for key in ("gst_no", "gstin"):
+            raw = tax_info.get(key)
+            if raw:
+                return normalize_gstin(str(raw))
+    return ""
+
+
+def _list_contacts(*, contact_type: str, search_text: str) -> List[Dict[str, Any]]:
+    text = (search_text or "").strip()
+    if not text:
+        return []
+    data = books_request(
+        "GET",
+        "contacts",
+        params={
+            "contact_type": contact_type,
+            "search_text": text,
+        },
+    )
+    return list(data.get("contacts") or [])
+
+
+def _fetch_contact_gstin(contact_id: str) -> str:
+    data = books_request("GET", f"contacts/{contact_id}")
+    contact = data.get("contact") or {}
+    return _contact_gstin(contact)
+
+
+def _select_contact_id_by_gstin(
+    contacts: List[Dict[str, Any]], gstin: str
+) -> Optional[str]:
+    target = normalize_gstin(gstin)
+    if not target:
+        return None
+    matched_ids: List[str] = []
+    for c in contacts:
+        if _contact_gstin(c) != target:
+            continue
+        cid = c.get("contact_id")
+        if cid is not None:
+            matched_ids.append(str(cid))
+    if len(matched_ids) == 1:
+        return matched_ids[0]
+    if len(matched_ids) > 1:
+        return None
+    return None
+
+
+def search_customer_contact_id_by_gstin(gstin: str) -> Optional[str]:
+    """Find a customer contact id by GSTIN (exact match on Zoho contact gst_no)."""
+    target = normalize_gstin(gstin)
+    if not target:
+        return None
+    contacts = _list_contacts(contact_type="customer", search_text=target)
+    picked = _select_contact_id_by_gstin(contacts, target)
+    if picked:
+        return picked
+    if len(contacts) == 1:
+        cid = contacts[0].get("contact_id")
+        if cid is not None:
+            detail_gst = _fetch_contact_gstin(str(cid))
+            if detail_gst == target:
+                return str(cid)
+    for c in contacts[:8]:
+        if _contact_gstin(c):
+            continue
+        cid = c.get("contact_id")
+        if cid is None:
+            continue
+        if _fetch_contact_gstin(str(cid)) == target:
+            return str(cid)
+    return None
+
+
 def search_vendor_contact_id(vendor_name: str) -> Optional[str]:
     """Find a vendor contact id by name (best-effort match)."""
     name = (vendor_name or "").strip()
     if not name:
         return None
-    data = books_request(
-        "GET",
-        "contacts",
-        params={
-            "contact_type": "vendor",
-            "search_text": name,
-        },
-    )
-    contacts: List[Dict[str, Any]] = data.get("contacts") or []
+    contacts = _list_contacts(contact_type="vendor", search_text=name)
     if not contacts:
         return None
     target = name.lower()
@@ -138,15 +220,7 @@ def search_customer_contact_id(customer_name: str) -> Optional[str]:
     name = (customer_name or "").strip()
     if not name:
         return None
-    data = books_request(
-        "GET",
-        "contacts",
-        params={
-            "contact_type": "customer",
-            "search_text": name,
-        },
-    )
-    contacts: List[Dict[str, Any]] = data.get("contacts") or []
+    contacts = _list_contacts(contact_type="customer", search_text=name)
     if not contacts:
         return None
     target = name.lower()

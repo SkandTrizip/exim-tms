@@ -889,7 +889,8 @@ def generate_invoice_pdf(
     # Always use the clean company name (without branch suffix) on the invoice
     cust_name = client_origin.unique_client_name if client_origin else base_client_name
     cust_addr = client_origin.office_address if client_origin else "Address specific to client..."
-    cust_gst = client_origin.gst_no if client_origin else "N/A"
+    _inv_gstin = client_invoicing_service.get_customer_gstin_for_enquiry(db, enquiry_id)
+    cust_gst = _inv_gstin if _inv_gstin else "N/A"
     cust_code = client_master.client_code if client_master else "N/A"
     # Default True for legacy clients; False = SEZ under LUT (no IGST)
     gst_applicable = True if client_master is None else (client_master.gst_applicable is not False)

@@ -46,7 +46,7 @@ On **Create Invoice**, after **Record Invoice**, Atlas can push to Zoho Books wi
 Example: `Hazira to Southampton, Vessel-ONE RECOMMENDATION, Master Number-YMJAN501000555`
 
 - API: `POST /api/zoho/invoices/atlas/{invoice_id}?force=false`
-- Customer contact: match Zoho customer by client name, or set `zoho_customer_id` on client master.
+- Customer contact: match Zoho customer by **GSTIN on the tax invoice** (`client_origin.gst_no` — same as Create Invoice / PDF), then fallback to client name; or use `zoho_customer_id` on client master. After a successful invoice push, Atlas saves the Zoho contact id on client master when it was resolved via GSTIN/name.
 - **Reference number** on the Zoho invoice: Tracking **Master Number** (e.g. `YMJAN501000555`) — this is the LR / job reference in Zoho Books. Invoice notes use `Master Number-{value}`. A separate LR custom field is **not** sent unless you set `ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID` in env.
 - **Invoice# series**: Atlas sends `autonumbergenerationgroup_id` for the **Exim** transaction series (`LPE/26-27/…`), not Default Transaction Series. Set `ZOHO_INVOICE_AUTONUMBER_GROUP_ID=1703884000007441111` (group name **Exim** in Zoho → Settings → Transaction Number Series), or rely on `ZOHO_INVOICE_TRANSACTION_SERIES_NAME=Exim` name lookup (invoice entity row inside the group).
 - After booking: **Sync IRN** (`POST …/sync-irn`) copies e-invoice IRN from Zoho into Atlas `invoices.irn` (after IRP push in Zoho). **Cancel in Zoho** (`POST …/void`), **Raise credit note** (`POST …/credit-note`), or **Raise supplementary invoice** (additional Atlas invoice → notes prefixed `Supplementary invoice · …`).

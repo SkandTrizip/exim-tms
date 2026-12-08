@@ -23,6 +23,14 @@ def is_dual_usd_inr_invoicing(invoicing_type: Optional[str]) -> bool:
     return normalize_customer_invoicing_type(invoicing_type) == CUSTOMER_INVOICING_DUAL_USD_INR
 
 
+def get_client_master_for_enquiry(db: Session, enquiry_id: int) -> Optional[ClientMaster]:
+    """Branch client master row used for this enquiry (invoicing / Zoho mapping)."""
+    enquiry = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
+    if not enquiry:
+        return None
+    return _master_for_enquiry(db, enquiry)
+
+
 def _master_for_enquiry(db: Session, enquiry: Enquiry) -> Optional[ClientMaster]:
     base_name = strip_branch_suffix(enquiry.client_name or "")
     origin = (
@@ -68,6 +76,22 @@ def get_customer_invoicing_type_for_enquiry(db: Session, enquiry_id: int) -> str
     return normalize_customer_invoicing_type(
         getattr(master, "customer_invoicing_type", None)
     )
+
+
+def get_customer_gstin_for_enquiry(db: Session, enquiry_id: int) -> Optional[str]:
+    """GSTIN on the tax invoice customer block — ``client_origin.gst_no`` (not branch master)."""
+    enquiry = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
+    if not enquiry:
+        return None
+    base_name = strip_branch_suffix(enquiry.client_name or "")
+    origin = (
+        db.query(ClientOrigin)
+        .filter(ClientOrigin.unique_client_name == base_name)
+        .first()
+    )
+    raw = (origin.gst_no if origin else None) or ""
+    raw = raw.strip()
+    return raw or None
 
 
 def get_customer_invoicing_types_for_enquiries(
