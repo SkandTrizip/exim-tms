@@ -9,8 +9,10 @@ import requests
 from backend.config import (
     ZOHO_API_BASE,
     ZOHO_BOOKS_ORG_ID,
+    ZOHO_INVOICE_AUTONUMBER_GROUP_ID,
     ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID,
     ZOHO_INVOICE_LR_NO_FIELD_LABEL,
+    ZOHO_INVOICE_TRANSACTION_SERIES_NAME,
 )
 from backend.services.zoho_token_service import get_zoho_access_token
 from backend.utils.logger import logger
@@ -198,6 +200,140 @@ def resolve_invoice_lr_no_custom_field_id() -> Optional[str]:
     return None
 
 
+_invoice_autonumber_group_id_cache: Optional[str] = None
+
+
+def list_autonumber_generation_groups() -> List[Dict[str, Any]]:
+    """List Zoho Books transaction number series (autonumber generation groups)."""
+    last_error: Optional[Exception] = None
+    for path in (
+        "settings/autonumbergenerationgroups",
+        "settings/transactionnumbering",
+    ):
+        try:
+            data = books_request("GET", path)
+        except ZohoBooksError as exc:
+            last_error = exc
+            continue
+        for key in (
+            "autonumbergenerationgroups",
+            "auto_number_generation_groups",
+            "transactionnumbering",
+            "transaction_number_series",
+        ):
+            groups = data.get(key)
+            if isinstance(groups, list) and groups:
+                return groups
+        if isinstance(data, list) and data:
+            return data
+    if last_error:
+        raise last_error
+    return []
+
+
+def _autonumber_group_display_name(group: Dict[str, Any]) -> str:
+    for key in (
+        "autonumbergenerationgroup_name",
+        "auto_number_generation_name",
+        "name",
+        "series_name",
+        "prefix_string",
+        "title",
+    ):
+        val = (group.get(key) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _group_includes_invoice_entity(group: Dict[str, Any]) -> bool:
+    """True if this transaction series group defines numbering for invoices."""
+    rows = group.get("autonumbergenerations") or group.get("auto_number_generations") or []
+    if not isinstance(rows, list):
+        return False
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        entity = (row.get("entity_type") or row.get("entity") or "").strip().lower()
+        if entity in ("invoice", "invoices"):
+            return True
+        formatted = (row.get("entity_type_formatted") or "").strip().lower()
+        if "invoice" in formatted and "credit" not in formatted:
+            return True
+    return not rows
+
+
+def _autonumber_group_id(group: Dict[str, Any]) -> str:
+    for key in (
+        "autonumbergenerationgroup_id",
+        "auto_number_generation_id",
+        "autonumbergroup_id",
+        "id",
+    ):
+        val = group.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return ""
+
+
+def resolve_invoice_autonumber_group_id(*, refresh: bool = False) -> Optional[str]:
+    """
+    Zoho invoice# series — e.g. "Exim" (LPE/26-27/…) instead of Default Transaction Series.
+    Set ZOHO_INVOICE_AUTONUMBER_GROUP_ID or ZOHO_INVOICE_TRANSACTION_SERIES_NAME.
+    """
+    global _invoice_autonumber_group_id_cache
+    if ZOHO_INVOICE_AUTONUMBER_GROUP_ID:
+        return ZOHO_INVOICE_AUTONUMBER_GROUP_ID
+    if _invoice_autonumber_group_id_cache and not refresh:
+        return _invoice_autonumber_group_id_cache
+
+    target = (ZOHO_INVOICE_TRANSACTION_SERIES_NAME or "Exim").strip().lower()
+    if not target:
+        return None
+
+    try:
+        groups = list_autonumber_generation_groups()
+    except ZohoBooksError as exc:
+        logger.warning("Could not list Zoho autonumber groups: %s", exc)
+        return None
+
+    exact: Optional[str] = None
+    partial: Optional[str] = None
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        gid = _autonumber_group_id(group)
+        name = (
+            (group.get("autonumbergenerationgroup_name") or "")
+            or _autonumber_group_display_name(group)
+        ).strip().lower()
+        if not gid or not name:
+            continue
+        if name == target:
+            exact = gid
+            break
+        if target in name and not partial and _group_includes_invoice_entity(group):
+            partial = gid
+
+    chosen = exact or partial
+    if chosen:
+        _invoice_autonumber_group_id_cache = chosen
+    return chosen
+
+
+def require_invoice_autonumber_group_id() -> str:
+    """Resolve Exim (or configured) series id; raise if missing."""
+    group_id = resolve_invoice_autonumber_group_id()
+    if group_id:
+        return group_id
+    label = ZOHO_INVOICE_TRANSACTION_SERIES_NAME or "Exim"
+    raise ZohoBooksError(
+        f"Zoho transaction series '{label}' was not found. "
+        "Set ZOHO_INVOICE_AUTONUMBER_GROUP_ID in .env (from Zoho Settings → "
+        "Transaction Number Series) or fix ZOHO_INVOICE_TRANSACTION_SERIES_NAME."
+    )
+
+
 def build_lr_no_custom_fields(lr_no: str) -> List[Dict[str, Any]]:
     """Optional extra LR custom field — only when ``ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID`` is set.
 
@@ -228,6 +364,7 @@ def create_invoice(
     place_of_supply: Optional[str] = None,
     currency_code: Optional[str] = None,
     custom_fields: Optional[List[Dict[str, Any]]] = None,
+    autonumbergenerationgroup_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create invoice in Zoho Books.
 
@@ -253,6 +390,8 @@ def create_invoice(
         body["currency_code"] = currency_code[:10]
     if custom_fields:
         body["custom_fields"] = custom_fields
+    if autonumbergenerationgroup_id:
+        body["autonumbergenerationgroup_id"] = str(autonumbergenerationgroup_id)
     return books_request("POST", "invoices", json_body=body)
 
 

@@ -358,6 +358,8 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
         prepare_invoice_row_for_zoho_booking(row)
         db.flush()
 
+        series_id = zoho_books_client.require_invoice_autonumber_group_id()
+
         resp = zoho_books_client.create_invoice(
             customer_id=customer_id,
             invoice_date=inv_date,
@@ -369,6 +371,7 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
             # Omit place_of_supply so Zoho uses the customer's place_of_contact (GST master).
             currency_code=currency_code if currency_code != "INR" else None,
             custom_fields=custom_fields if custom_fields else None,
+            autonumbergenerationgroup_id=series_id,
         )
         inv = resp.get("invoice") or {}
         books_id = str(inv.get("invoice_id") or "")
@@ -420,6 +423,7 @@ def extract_irn_from_zoho_payload(payload: Any) -> Optional[str]:
         return _normalize_irn_candidate(payload)
 
     preferred_keys = (
+        "inv_ref_num",
         "irn",
         "IRN",
         "uuid",

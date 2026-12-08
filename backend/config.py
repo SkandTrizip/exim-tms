@@ -72,6 +72,11 @@ ZOHO_AUTO_BOOK_BILLS = (os.getenv("ZOHO_AUTO_BOOK_BILLS") or "").strip().lower()
 # Optional Zoho Invoice custom field id for LR (default: LR goes on invoice reference_number only)
 ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID = (os.getenv("ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID") or "").strip()
 ZOHO_INVOICE_LR_NO_FIELD_LABEL = (os.getenv("ZOHO_INVOICE_LR_NO_FIELD_LABEL") or "LR No.").strip()
+# Zoho Books transaction number series for customer invoices (not Default Transaction Series)
+ZOHO_INVOICE_AUTONUMBER_GROUP_ID = (os.getenv("ZOHO_INVOICE_AUTONUMBER_GROUP_ID") or "").strip()
+ZOHO_INVOICE_TRANSACTION_SERIES_NAME = (
+    os.getenv("ZOHO_INVOICE_TRANSACTION_SERIES_NAME") or "Exim"
+).strip()
 _zoho_utr_poll = (os.getenv("ZOHO_UTR_POLL_INTERVAL_MINUTES") or "").strip()
 try:
     ZOHO_UTR_POLL_INTERVAL_MINUTES = max(0, int(_zoho_utr_poll)) if _zoho_utr_poll else 0
