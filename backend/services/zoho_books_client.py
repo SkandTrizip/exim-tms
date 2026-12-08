@@ -256,6 +256,28 @@ def create_invoice(
     return books_request("POST", "invoices", json_body=body)
 
 
+def get_invoice(invoice_id: str) -> Dict[str, Any]:
+    iid = (invoice_id or "").strip()
+    if not iid:
+        raise ZohoBooksError("invoice_id is required")
+    return books_request("GET", f"invoices/{iid}")
+
+
+def get_invoice_einvoice(invoice_id: str) -> Dict[str, Any]:
+    iid = (invoice_id or "").strip()
+    if not iid:
+        raise ZohoBooksError("invoice_id is required")
+    return books_request("GET", f"invoices/{iid}/einvoice")
+
+
+def fetch_invoice_einvoice_from_portal(invoice_id: str) -> Dict[str, Any]:
+    """Refresh e-invoice / IRN details from IRP (India) into Zoho Books."""
+    iid = (invoice_id or "").strip()
+    if not iid:
+        raise ZohoBooksError("invoice_id is required")
+    return books_request("POST", f"invoices/{iid}/einvoice/fetch")
+
+
 def void_invoice(invoice_id: str) -> Dict[str, Any]:
     iid = (invoice_id or "").strip()
     if not iid:

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import datetime
+import re
 from typing import Any, Dict, List, Optional, Tuple
+
+_IRN_HEX_RE = re.compile(r"^[a-f0-9]{64}$", re.IGNORECASE)
 
 from sqlalchemy.orm import Session
 
@@ -334,21 +337,27 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
     if row.zoho_books_invoice_id and st == "synced" and not force:
         return row
 
-    ctx = _load_zoho_invoice_context(db, row)
-    line_items = ctx["line_items"]
-    customer_id = ctx["customer_id"]
-    notes = ctx["notes"]
-    ref_no = (ctx["reference_number"] or "").strip()
-    custom_fields = ctx["custom_fields"]
-    currency_code = ctx["currency_code"]
+    if st in ("failed", "pending", "") and not row.zoho_books_invoice_id:
+        row.zoho_sync_status = "pending"
+        row.zoho_sync_error = None
+        db.flush()
 
-    inv_date = row.invoice_date.isoformat() if row.invoice_date else datetime.date.today().isoformat()
-    due_date = row.payment_due_date.isoformat() if row.payment_due_date else None
-
-    zoho_ref = ref_no[:100] if ref_no else None
-    prepare_invoice_row_for_zoho_booking(row)
-    db.flush()
     try:
+        ctx = _load_zoho_invoice_context(db, row)
+        line_items = ctx["line_items"]
+        customer_id = ctx["customer_id"]
+        notes = ctx["notes"]
+        ref_no = (ctx["reference_number"] or "").strip()
+        custom_fields = ctx["custom_fields"]
+        currency_code = ctx["currency_code"]
+
+        inv_date = row.invoice_date.isoformat() if row.invoice_date else datetime.date.today().isoformat()
+        due_date = row.payment_due_date.isoformat() if row.payment_due_date else None
+
+        zoho_ref = ref_no[:100] if ref_no else None
+        prepare_invoice_row_for_zoho_booking(row)
+        db.flush()
+
         resp = zoho_books_client.create_invoice(
             customer_id=customer_id,
             invoice_date=inv_date,
@@ -390,3 +399,134 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
         db.commit()
         db.refresh(row)
         raise
+
+
+def _normalize_irn_candidate(value: Any) -> Optional[str]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if _IRN_HEX_RE.match(text):
+        return text.lower()
+    if len(text) >= 32 and " " not in text:
+        return text
+    return None
+
+
+def extract_irn_from_zoho_payload(payload: Any) -> Optional[str]:
+    """Best-effort IRN from Zoho Books invoice / e-invoice API responses."""
+    if payload is None:
+        return None
+    if isinstance(payload, str):
+        return _normalize_irn_candidate(payload)
+
+    preferred_keys = (
+        "irn",
+        "IRN",
+        "uuid",
+        "invoice_reference_number",
+        "inv_ref_no",
+        "einvoice_irn",
+    )
+
+    def walk(node: Any, depth: int = 0) -> Optional[str]:
+        if depth > 8 or node is None:
+            return None
+        if isinstance(node, str):
+            return _normalize_irn_candidate(node)
+        if isinstance(node, list):
+            for item in node:
+                found = walk(item, depth + 1)
+                if found:
+                    return found
+            return None
+        if not isinstance(node, dict):
+            return None
+        for key in preferred_keys:
+            if key in node:
+                found = _normalize_irn_candidate(node.get(key))
+                if found:
+                    return found
+        for key in ("einvoice", "einvoice_details", "invoice", "data"):
+            if key in node:
+                found = walk(node.get(key), depth + 1)
+                if found:
+                    return found
+        for val in node.values():
+            found = walk(val, depth + 1)
+            if found:
+                return found
+        return None
+
+    return walk(payload)
+
+
+def sync_tms_invoice_irn_from_zoho(
+    db: Session,
+    invoice_id: int,
+    *,
+    force: bool = False,
+) -> Tuple[Invoice, bool]:
+    """
+    Pull IRN from Zoho Books (e-invoice) into invoices.irn.
+    Returns (row, updated).
+    """
+    if not zoho_receivables_enabled():
+        raise ValueError("Zoho receivables integration is disabled.")
+    if not zoho_is_configured():
+        raise ValueError("Zoho Books is not configured on the server.")
+
+    row = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+    if not row:
+        raise ValueError("Invoice not found")
+    zoho_id = (row.zoho_books_invoice_id or "").strip()
+    if not zoho_id:
+        raise ValueError("Book this invoice in Zoho before syncing IRN.")
+
+    st = (row.zoho_sync_status or "").strip().lower()
+    if st in ("cancelled", "credited"):
+        raise ValueError("Cannot sync IRN — invoice was cancelled or credited in Zoho.")
+
+    existing = (row.irn or "").strip()
+    if existing and not force:
+        pass
+
+    irn: Optional[str] = None
+    fetch_errors: List[str] = []
+
+    try:
+        zoho_books_client.fetch_invoice_einvoice_from_portal(zoho_id)
+    except zoho_books_client.ZohoBooksError as exc:
+        fetch_errors.append(str(exc))
+
+    for loader_name, loader in (
+        ("einvoice", zoho_books_client.get_invoice_einvoice),
+        ("invoice", zoho_books_client.get_invoice),
+    ):
+        try:
+            payload = loader(zoho_id)
+            irn = extract_irn_from_zoho_payload(payload)
+            if irn:
+                break
+        except zoho_books_client.ZohoBooksError as exc:
+            fetch_errors.append(f"{loader_name}: {exc}")
+
+    if not irn:
+        hint = (
+            " Push the e-invoice to IRP in Zoho Books, then use Sync IRN again."
+        )
+        detail = fetch_errors[-1] if fetch_errors else "IRN not present in Zoho response yet."
+        raise ValueError(f"No IRN found in Zoho. {detail}{hint}")
+
+    if existing and existing.lower() == irn.lower():
+        return row, False
+
+    if existing and existing.lower() != irn.lower() and not force:
+        raise ValueError(
+            "Atlas already has a different IRN. Clear it or use ?force=true to replace from Zoho."
+        )
+
+    row.irn = irn[:128]
+    db.commit()
+    db.refresh(row)
+    logger.info("Zoho IRN synced TMS invoice id=%s irn_prefix=%s", row.id, irn[:12])
+    return row, True

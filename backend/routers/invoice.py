@@ -231,6 +231,7 @@ def record_invoice(
             "zoho_book_queued": bool(
                 ZOHO_RECEIVABLES_ENABLED and ZOHO_AUTO_BOOK_INVOICES
             ),
+            "zoho_sync_status": new_invoice.zoho_sync_status,
         }
     except HTTPException:
         raise

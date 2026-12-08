@@ -48,7 +48,7 @@ Example: `MUNDRA to CAUCEDO, Vessel-CMA CGM MEDEA, Reference Number-EID1002622`
 - API: `POST /api/zoho/invoices/atlas/{invoice_id}?force=false`
 - Customer contact: match Zoho customer by client name, or set `zoho_customer_id` on client master.
 - **Reference number** on the Zoho invoice: Tracking **Master Number** (e.g. `EID1002622`) — this is the LR / job reference in Zoho Books. Invoice notes use `Reference Number-{value}`. A separate LR custom field is **not** sent unless you set `ZOHO_INVOICE_LR_NO_CUSTOM_FIELD_ID` in env.
-- After booking: **Cancel in Zoho** (`POST …/void`), **Raise credit note** (`POST …/credit-note`), or **Raise supplementary invoice** (additional Atlas invoice → notes prefixed `Supplementary invoice · …`).
+- After booking: **Sync IRN** (`POST …/sync-irn`) copies e-invoice IRN from Zoho into Atlas `invoices.irn` (after IRP push in Zoho). **Cancel in Zoho** (`POST …/void`), **Raise credit note** (`POST …/credit-note`), or **Raise supplementary invoice** (additional Atlas invoice → notes prefixed `Supplementary invoice · …`).
 - OAuth: add `ZohoBooks.creditnotes.CREATE` for credit notes.
 
 ## Atlas UI

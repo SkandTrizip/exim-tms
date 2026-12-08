@@ -8,6 +8,8 @@ let customerInvoicingType = 'standard';
 let bookingCancelledForTrip = false;
 let recordedInvoiceId = null;
 let zohoReceivablesEnabled = false;
+let lastZohoSyncStatus = null;
+let lastZohoSyncError = null;
 /**
  * Strip the branch suffix from a client name for invoicing.
  * "Acme Corp_Mumbai" → "Acme Corp"
@@ -142,6 +144,9 @@ function applyZohoFieldsFromInvoice(invData) {
     });
     if (zohoDate) zohoDate.value = invData?.zoho_invoice_date || '';
     if (invData?.id) recordedInvoiceId = invData.id;
+    lastZohoSyncStatus = invData?.zoho_sync_status || null;
+    lastZohoSyncError = invData?.zoho_sync_error || null;
+    updateInvoiceStatusPill();
     renderZohoArSyncPanel(invData);
 }
 
@@ -204,9 +209,11 @@ function renderZohoArSyncPanel(invData) {
         return;
     }
     if (st === 'synced') {
+        const hasIrn = !!((invData?.irn || document.getElementById('irn_val')?.value || '').trim());
         inner.innerHTML =
             `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--synced">Booked in Zoho${zohoNo ? ` · ${zohoNo}` : ''}</span>` +
             `<div class="ci-zoho-ar-actions">` +
+            `<button type="button" class="btn btn-outline" onclick="syncIrnFromZoho(false)">${hasIrn ? 'Refresh IRN from Zoho' : 'Sync IRN from Zoho'}</button>` +
             `<button type="button" class="btn btn-outline" onclick="confirmVoidZohoInvoice()">Cancel in Zoho</button>` +
             `<button type="button" class="btn btn-outline" onclick="confirmZohoCreditNote()">Raise credit note</button>` +
             supplementaryActionsHtml() +
@@ -215,16 +222,18 @@ function renderZohoArSyncPanel(invData) {
     }
     if (st === 'failed') {
         const err = escapeHtml(invData?.zoho_sync_error || 'Sync failed');
-        const bookBtn = isAdditional ? 'Book supplementary in Zoho' : 'Book in Zoho';
         inner.innerHTML =
-            `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--failed" title="${err}">Zoho failed</span> ` +
-            `<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;margin-left:8px;" onclick="pushInvoiceToZoho(true)">Retry</button>`;
+            `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--failed" title="${err}">Zoho booking failed</span> ` +
+            `<button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:11px;margin-left:8px;" onclick="pushInvoiceToZoho(true)">Retry Zoho</button>` +
+            `<p class="ci-zoho-ar-error" style="margin:8px 0 0;font-size:12px;color:var(--text-secondary);">${err}</p>` +
+            `<p style="margin:6px 0 0;font-size:11px;color:var(--text-tertiary);">Invoice is saved in Atlas only until Zoho books successfully.</p>`;
         return;
     }
     const bookLabel = isAdditional ? 'Book supplementary in Zoho' : 'Book in Zoho';
+    const pendingLabel = st === 'pending' ? 'Booking in Zoho…' : 'Not in Zoho yet';
     inner.innerHTML =
-        `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--pending">Not in Zoho yet</span> ` +
-        `<button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:11px;margin-left:8px;" onclick="pushInvoiceToZoho(false)">${escapeHtml(bookLabel)}</button>` +
+        `<span class="ci-zoho-ar-badge ci-zoho-ar-badge--pending">${pendingLabel}</span> ` +
+        `<button type="button" class="btn btn-primary" style="padding:4px 10px;font-size:11px;margin-left:8px;" onclick="pushInvoiceToZoho(${st === 'pending' ? 'true' : 'false'})">${st === 'pending' ? 'Retry Zoho' : escapeHtml(bookLabel)}</button>` +
         (isAdditional ? '' : `<div class="ci-zoho-ar-actions" style="margin-top:8px;">${supplementaryActionsHtml()}</div>`);
 }
 
@@ -269,6 +278,50 @@ async function pushInvoiceToZoho(forceRetry) {
         console.error(e);
         if (typeof showModal === 'function') showModal('Error', 'Network error while booking in Zoho.', 'error');
         else alert('Network error');
+    }
+}
+
+async function syncIrnFromZoho(forceReplace) {
+    const id = recordedInvoiceId;
+    if (!id) {
+        if (typeof showModal === 'function') showModal('Record first', 'Save and book the invoice in Zoho before syncing IRN.', 'warning');
+        else alert('Save and book in Zoho first.');
+        return;
+    }
+    const existing = (document.getElementById('irn_val')?.value || '').trim();
+    const force = !!forceReplace;
+    const token = localStorage.getItem('token') || '';
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const qs = force ? '?force=true' : '';
+    try {
+        const res = await fetch(`${CONFIG.API_URL}/api/zoho/invoices/atlas/${id}/sync-irn${qs}`, {
+            method: 'POST',
+            headers,
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const msg = body.detail || 'Could not sync IRN from Zoho.';
+            if (!force && existing && /different IRN/i.test(String(msg))) {
+                if (confirm(msg + '\n\nReplace Freight IRN from Zoho?')) {
+                    await syncIrnFromZoho(true);
+                }
+                return;
+            }
+            if (typeof showModal === 'function') showModal('IRN sync failed', msg, 'error');
+            else alert(msg);
+            return;
+        }
+        if (body.irn) {
+            const irnInput = document.getElementById('irn_val');
+            if (irnInput) irnInput.value = body.irn;
+        }
+        const title = body.updated ? 'IRN synced' : 'IRN up to date';
+        const msg = body.message || (body.irn ? `Freight IRN: ${body.irn}` : 'No change.');
+        if (typeof showModal === 'function') showModal(title, escapeHtml(msg), 'success');
+        await refreshInvoiceDetailsForSelection();
+    } catch (e) {
+        console.error(e);
+        if (typeof showModal === 'function') showModal('Error', 'Network error while syncing IRN.', 'error');
     }
 }
 
@@ -350,6 +403,7 @@ async function startSupplementaryInvoiceFlow() {
 }
 
 window.pushInvoiceToZoho = pushInvoiceToZoho;
+window.syncIrnFromZoho = syncIrnFromZoho;
 window.confirmVoidZohoInvoice = confirmVoidZohoInvoice;
 window.confirmZohoCreditNote = confirmZohoCreditNote;
 window.startSupplementaryInvoiceFlow = startSupplementaryInvoiceFlow;
@@ -357,13 +411,34 @@ window.startSupplementaryInvoiceFlow = startSupplementaryInvoiceFlow;
 function updateInvoiceStatusPill() {
     const pill = document.getElementById('invoiceStatusPill');
     if (!pill) return;
-    if (hasSavedInvoice) {
-        pill.textContent = 'Recorded';
-        pill.className = 'ci-status-pill ci-status-pill--recorded';
-    } else {
+    if (!hasSavedInvoice) {
         pill.textContent = 'Pending';
         pill.className = 'ci-status-pill ci-status-pill--pending';
+        return;
     }
+    const st = String(lastZohoSyncStatus || '').toLowerCase();
+    if (st === 'failed') {
+        pill.textContent = 'Recorded · Zoho failed';
+        pill.className = 'ci-status-pill ci-status-pill--pending';
+        pill.title = (lastZohoSyncError || 'Zoho booking failed').trim();
+        return;
+    }
+    if (st === 'synced') {
+        const irn = (document.getElementById('irn_val')?.value || '').trim();
+        pill.textContent = irn ? 'Recorded · In Zoho · IRN' : 'Recorded · In Zoho';
+        pill.className = 'ci-status-pill ci-status-pill--recorded';
+        pill.title = irn ? '' : 'Use Sync IRN from Zoho after e-invoice is pushed in Zoho Books';
+        return;
+    }
+    if (st === 'pending') {
+        pill.textContent = 'Recorded · Booking Zoho…';
+        pill.className = 'ci-status-pill ci-status-pill--pending';
+        pill.title = '';
+        return;
+    }
+    pill.textContent = 'Recorded';
+    pill.className = 'ci-status-pill ci-status-pill--recorded';
+    pill.title = zohoReceivablesEnabled ? 'Saved in Atlas — book in Zoho if not auto-booked' : '';
 }
 
 function escapeHtml(text) {
@@ -1214,10 +1289,15 @@ async function recordInvoice() {
         if (response.ok) {
             hasSavedInvoice = true;
             if (data.id) recordedInvoiceId = data.id;
+            lastZohoSyncStatus = data.zoho_sync_status || (data.zoho_book_queued ? 'pending' : null);
+            lastZohoSyncError = null;
             updateInvoiceStatusPill();
-            renderZohoArSyncPanel({ id: data.id, zoho_sync_status: data.zoho_book_queued ? 'pending' : null });
+            renderZohoArSyncPanel({
+                id: data.id,
+                zoho_sync_status: lastZohoSyncStatus,
+            });
             if (data.zoho_book_queued) {
-                [2, 5, 10, 20].forEach((sec) => {
+                [2, 5, 10, 20, 35].forEach((sec) => {
                     setTimeout(() => refreshInvoiceDetailsForSelection(), sec * 1000);
                 });
             }
@@ -1225,17 +1305,22 @@ async function recordInvoice() {
                 pendingZoho: !!data.invoice_number_pending_zoho,
             });
             const hasIrn = !!(invoiceData.irn && String(invoiceData.irn).trim());
+            const zohoDone = String(lastZohoSyncStatus || '').toLowerCase() === 'synced';
             const hasInvoiceNo = !!(data.invoice_number && String(data.invoice_number).trim() && !data.invoice_number_pending_zoho);
+            const awaitingZoho = !!(data.zoho_book_queued || data.invoice_number_pending_zoho);
             if (typeof notifyFinanceParentRefresh === 'function') {
                 notifyFinanceParentRefresh({
-                    close: true,
+                    close: !awaitingZoho,
                     section: 'invoices',
-                    moveToCompleted: hasIrn && hasInvoiceNo,
+                    moveToCompleted: hasIrn && hasInvoiceNo && zohoDone,
                 });
             }
             const savedNo = data.invoice_number ? ` (${data.invoice_number})` : '';
+            const zohoNote = awaitingZoho
+                ? '<br><small>Booking in Zoho Books… If it fails, use <strong>Retry Zoho</strong> here — the invoice stays in Atlas until Zoho succeeds.</small>'
+                : '';
             if (typeof showModal === 'function') {
-                showModal('Success', `Invoice recorded successfully${savedNo}!`, 'success');
+                showModal('Saved in Atlas', `Invoice recorded${savedNo}.${zohoNote}`, 'success');
             } else {
                 alert(`Invoice recorded successfully${savedNo}!`);
             }

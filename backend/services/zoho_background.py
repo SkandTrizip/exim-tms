@@ -18,8 +18,25 @@ def push_tms_invoice_to_zoho_async(invoice_id: int) -> None:
         from backend.services.zoho_invoice_sync_service import sync_tms_invoice_to_zoho
 
         sync_tms_invoice_to_zoho(db, invoice_id)
-    except Exception:
+    except Exception as exc:
         logger.exception("Background Zoho invoice failed for TMS invoice id=%s", invoice_id)
+        try:
+            from backend.models.invoice import Invoice
+            from backend.services.zoho_invoice_sync_service import _mark_invoice_sync
+
+            row = db.query(Invoice).filter(Invoice.id == invoice_id).first()
+            if not row:
+                return
+            st = (row.zoho_sync_status or "").strip().lower()
+            if st in ("synced", "cancelled", "credited"):
+                return
+            if st != "failed":
+                _mark_invoice_sync(row, status="failed", error=str(exc))
+                db.commit()
+        except Exception:
+            logger.exception(
+                "Could not mark Zoho failure on TMS invoice id=%s", invoice_id
+            )
     finally:
         db.close()
 

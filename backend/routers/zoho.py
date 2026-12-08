@@ -32,6 +32,7 @@ from backend.services.zoho_bill_utr_sync_service import (
 )
 from backend.services.zoho_invoice_sync_service import (
     create_credit_note_for_tms_invoice,
+    sync_tms_invoice_irn_from_zoho,
     sync_tms_invoice_to_zoho,
     void_tms_invoice_in_zoho,
 )
@@ -83,6 +84,14 @@ class ZohoInvoicePushResponse(BaseModel):
     notes_preview: str | None = None
     zoho_credit_note_id: str | None = None
     zoho_credit_note_number: str | None = None
+    irn: str | None = None
+
+
+class ZohoIrnSyncResponse(BaseModel):
+    invoice_id: int
+    irn: str | None = None
+    updated: bool = False
+    message: str = ""
 
 
 class ZohoUtrSyncResponse(BaseModel):
@@ -169,6 +178,31 @@ def void_atlas_invoice_in_zoho(
         zoho_books_invoice_id=row.zoho_books_invoice_id,
         zoho_invoice_number=row.zoho_invoice_number,
         zoho_sync_status=row.zoho_sync_status,
+    )
+
+
+@router.post("/invoices/atlas/{invoice_id}/sync-irn", response_model=ZohoIrnSyncResponse)
+def sync_atlas_invoice_irn_from_zoho(
+    invoice_id: int,
+    force: bool = False,
+    db: Session = Depends(get_db),
+    _user: User = Depends(_require_user),
+):
+    """Copy e-invoice IRN from Zoho Books into the Atlas invoice."""
+    _require_receivables_enabled()
+    try:
+        row, updated = sync_tms_invoice_irn_from_zoho(db, invoice_id, force=force)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Zoho IRN sync failed TMS invoice id=%s", invoice_id)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    msg = "IRN updated from Zoho." if updated else "IRN already matches Zoho — no change."
+    return ZohoIrnSyncResponse(
+        invoice_id=row.id,
+        irn=row.irn,
+        updated=updated,
+        message=msg,
     )
 
 
