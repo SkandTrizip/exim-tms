@@ -223,6 +223,11 @@ def create_invoice(
     currency_code: Optional[str] = None,
     custom_fields: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
+    """Create invoice in Zoho Books.
+
+    When ``place_of_supply`` is omitted (recommended for India GST), Zoho uses the
+    customer's ``place_of_contact`` from the contact master.
+    """
     body: Dict[str, Any] = {
         "customer_id": customer_id,
         "date": invoice_date,

@@ -357,7 +357,7 @@ def sync_tms_invoice_to_zoho(db: Session, invoice_id: int, *, force: bool = Fals
             reference_number=zoho_ref,
             line_items=line_items,
             notes=notes,
-            place_of_supply=(row.place_of_supply or "")[:100] or None,
+            # Omit place_of_supply so Zoho uses the customer's place_of_contact (GST master).
             currency_code=currency_code if currency_code != "INR" else None,
             custom_fields=custom_fields or None,
         )
