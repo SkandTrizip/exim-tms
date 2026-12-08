@@ -108,6 +108,7 @@ AUTH_USERS = [
     {"username": "ca@logipod.in", "full_name":"Shobhit","password": "ca@4569!#", "is_admin": False},
     {"username": "Sales", "full_name":"Sales","password": "sales@4567!#", "is_admin": False},
     {"username": "ashish@logipod.in", "full_name":"Ashish","password": "Ashish@4567!#", "is_admin": False},
+    {"username": "Nihal", "full_name": "Nihal Singh", "password": "nihal@4571!#", "is_admin": False},
 
 ]
 
