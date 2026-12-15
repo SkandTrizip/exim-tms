@@ -1,0 +1,50 @@
+{
+    "requests": {
+      "request_name": "Invoices 2025-12-10 (2)",
+      "actions": [
+        {
+          "action_id": "<ACTION_ID>",
+          "action_type": "SIGN",
+          "recipient_name": "<OWNER_NAME>",
+          "recipient_email": "<OWNER_EMAIL>",
+          "verify_recipient": false,
+          "cloud_provider_id": 100,
+          "cloud_provider_name": "PFX",
+          "fields": [
+            {
+              "field_type_name": "Signature",
+              "field_category": "image",
+              "field_name": "Signature",
+              "field_label": "Signature",
+              "action_id": "<ACTION_ID>",
+              "document_id": "<DOCUMENT_ID_1>",
+              "page_no": 0,
+              "is_mandatory": true,
+              "x_value": "63",
+              "y_value": "80",
+              "width": "25",
+              "height": "2.5",
+              "field_type_id": "202500000000045006"
+            },
+            {
+              "field_type_name": "Signature",
+              "field_category": "image",
+              "field_name": "Signature",
+              "field_label": "Signature",
+              "action_id": "<ACTION_ID>",
+              "document_id": "<DOCUMENT_ID_2>",
+              "page_no": 0,
+              "is_mandatory": true,
+              "x_value": "63",
+              "y_value": "80",
+              "width": "25",
+              "height": "2.5",
+              "field_type_id": "202500000000045006"
+            }
+          ],
+          "deleted_fields": []
+        }
+      ],
+      "deleted_actions": []
+    }
+  }

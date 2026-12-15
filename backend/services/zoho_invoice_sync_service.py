@@ -268,12 +268,8 @@ def _preview_lines_to_zoho_items(preview: dict) -> List[Dict[str, Any]]:
 
 
 def _zoho_notes_for_invoice_row(db: Session, row: Invoice) -> str:
-    notes = _receivable_notes_for_enquiry(db, row.enquiry_id)
-    item_type = (row.item_type or "all").strip().lower()
-    if item_type == "additional":
-        prefix = "Supplementary invoice"
-        return f"{prefix} · {notes}" if notes else prefix
-    return notes
+    """Zoho customer notes — same routing text for main and supplementary invoices."""
+    return _receivable_notes_for_enquiry(db, row.enquiry_id)
 
 
 def _load_zoho_invoice_context(db: Session, row: Invoice) -> dict:
