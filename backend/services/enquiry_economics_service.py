@@ -708,6 +708,12 @@ def sync_enquiry_economics(
     Also syncs sob_date from shipment_statuses.
     Skips when there is no quote source and no additional invoices.
     """
+    from backend.services.final_quote_overhead_service import (
+        reconcile_planned_overheads_to_payments,
+    )
+
+    reconcile_planned_overheads_to_payments(db, enquiry_id)
+
     additional_cost, additional_revenue = _sum_additional_line_items_inr(db, enquiry_id)
     overhead_cost, overhead_deduct = _sum_overhead_economics(db, enquiry_id)
     booking_cancelled = is_booking_cancelled_for_enquiry(db, enquiry_id)

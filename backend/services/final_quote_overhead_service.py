@@ -63,6 +63,49 @@ def overhead_payment_is_editable(payment: OverheadPayment) -> bool:
     return _payment_is_editable(payment)
 
 
+def reconcile_planned_overheads_to_payments(db: Session, enquiry_id: int) -> int:
+    """Align editable Finance overhead rows with saved final-quote plan amounts."""
+    plans = (
+        db.query(FinalQuoteOverhead)
+        .filter(FinalQuoteOverhead.enquiry_id == enquiry_id)
+        .all()
+    )
+    updated = 0
+    for plan in plans:
+        if not plan.overhead_payment_id:
+            continue
+        payment = (
+            db.query(OverheadPayment)
+            .filter(OverheadPayment.id == plan.overhead_payment_id)
+            .first()
+        )
+        if not payment or not _payment_is_editable(payment):
+            continue
+        dirty = False
+        if payment.amount != plan.amount:
+            payment.amount = plan.amount
+            dirty = True
+        plan_currency = (plan.currency or "INR").upper()
+        if (payment.currency or "INR").upper() != plan_currency:
+            payment.currency = plan_currency
+            dirty = True
+        if (payment.cost_impact or "add_to_shipping_line") != (
+            plan.cost_impact or "add_to_shipping_line"
+        ):
+            payment.cost_impact = plan.cost_impact
+            dirty = True
+        if dirty:
+            updated += 1
+            logger.info(
+                "Reconciled overhead payment id=%s from final quote plan id=%s enquiry=%s amount=%s",
+                payment.id,
+                plan.id,
+                enquiry_id,
+                plan.amount,
+            )
+    return updated
+
+
 def _linked_overhead_payment_ids(db: Session, enquiry_id: int) -> Set[int]:
     rows = (
         db.query(FinalQuoteOverhead.overhead_payment_id)

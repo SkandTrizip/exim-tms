@@ -336,6 +336,59 @@ def void_enquiry(
     return enquiry
 
 
+@router.post("/{enquiry_id}/sync-economics")
+def resync_enquiry_economics(enquiry_id: int, db: Session = Depends(get_db)):
+    """Recompute enquiry_economics (e.g. after overhead plan vs Finance drift)."""
+    from backend.models.enquiry import Enquiry as EnquiryModel
+    from backend.services.enquiry_economics_service import sync_enquiry_economics
+
+    enquiry = db.query(EnquiryModel).filter(EnquiryModel.id == enquiry_id).first()
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    record = sync_enquiry_economics(db, enquiry_id, commit=True)
+    if record is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No final quote or additional invoice source to compute economics.",
+        )
+    return {
+        "enquiry_id": enquiry_id,
+        "enquiry_number": enquiry.enquiry_number,
+        "cost_inr": record.cost_inr,
+        "revenue_inr": record.revenue_inr,
+        "updated_at": record.updated_at.isoformat() if record.updated_at else None,
+    }
+
+
+@router.post("/by-number/{enquiry_number:path}/sync-economics")
+def resync_enquiry_economics_by_number(
+    enquiry_number: str, db: Session = Depends(get_db)
+):
+    """Same as sync-economics but keyed by job number (e.g. LLP/OFE/…)."""
+    from backend.models.enquiry import Enquiry as EnquiryModel
+    from backend.services.enquiry_economics_service import sync_enquiry_economics
+
+    ref = enquiry_number.strip()
+    enquiry = (
+        db.query(EnquiryModel).filter(EnquiryModel.enquiry_number == ref).first()
+    )
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    record = sync_enquiry_economics(db, enquiry.id, commit=True)
+    if record is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No final quote or additional invoice source to compute economics.",
+        )
+    return {
+        "enquiry_id": enquiry.id,
+        "enquiry_number": enquiry.enquiry_number,
+        "cost_inr": record.cost_inr,
+        "revenue_inr": record.revenue_inr,
+        "updated_at": record.updated_at.isoformat() if record.updated_at else None,
+    }
+
+
 @router.patch("/{enquiry_id}/booking-cancelled")
 def toggle_booking_cancelled(enquiry_id: int, db: Session = Depends(get_db)):
     """
