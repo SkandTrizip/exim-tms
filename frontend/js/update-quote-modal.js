@@ -1112,6 +1112,14 @@ async function persistFinalQuoteRevision(remarks) {
             throw new Error(err.detail || 'Save failed');
         }
         const saved = await res.json();
+        if (saved?.enquiry_id && typeof CONFIG !== 'undefined' && CONFIG.API_URL) {
+            fetch(`${CONFIG.API_URL}/api/enquiry/${saved.enquiry_id}/sync-economics`, {
+                method: 'POST',
+            }).catch(() => {});
+        }
+        if (typeof fetchDashboardAnalytics === 'function') {
+            fetchDashboardAnalytics();
+        }
         if (typeof window.onFinalQuoteSaved === 'function') {
             window.onFinalQuoteSaved(saved);
         }

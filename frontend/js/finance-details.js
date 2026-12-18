@@ -349,6 +349,7 @@ async function submitOverheadPayment(btn) {
         onPayeeSelected();
         // Reload catalogs (a new inline payee may have been created) + table
         await loadOverheadSection();
+        await resyncEnquiryEconomicsAfterOverheadChange();
     } catch (e) {
         console.error(e);
         alert('Network error while adding overhead.');
@@ -508,11 +509,25 @@ async function confirmBookOverheadPayment(btn) {
         }
         closeBookOverheadModal();
         await fetchOverheadPayments();
+        await resyncEnquiryEconomicsAfterOverheadChange();
     } catch (e) {
         console.error(e);
         alert('Network error while booking payment.');
     } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = 'Mark as Paid'; }
+    }
+}
+
+async function resyncEnquiryEconomicsAfterOverheadChange() {
+    if (!enquiryId || typeof CONFIG === 'undefined' || !CONFIG.API_URL) return;
+    try {
+        await fetch(`${CONFIG.API_URL}/api/enquiry/${enquiryId}/sync-economics`, {
+            method: 'POST',
+            headers: ovpAuthHeaders(),
+        });
+    } catch (_) { /* dashboard refresh is best-effort */ }
+    if (typeof fetchDashboardAnalytics === 'function') {
+        fetchDashboardAnalytics();
     }
 }
 
@@ -529,6 +544,7 @@ async function deleteOverheadPayment(id) {
             return;
         }
         await fetchOverheadPayments();
+        await resyncEnquiryEconomicsAfterOverheadChange();
     } catch (e) {
         console.error(e);
         alert('Network error while deleting.');

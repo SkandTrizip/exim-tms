@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 from backend.models.document import ShipmentDocument
 from backend.models.enquiry_economics import EnquiryEconomics
 from backend.models.final_quote import FinalQuote, FinalQuoteContainer
+from backend.models.final_quote_overhead import FinalQuoteOverhead
 from backend.models.finance import OverheadPayment
 from backend.models.quote import Quote, QuoteContainer
 from backend.models.shipment_status import ShipmentStatus
@@ -519,32 +520,103 @@ def serialize_overhead_payment(db: Session, row: OverheadPayment) -> dict:
     }
 
 
+def _overhead_line_inr(
+    db: Session,
+    enquiry_id: int,
+    *,
+    amount,
+    currency: Optional[str],
+    cost_impact: Optional[str],
+) -> float:
+    return overhead_amount_inr(db, enquiry_id, amount, currency, cost_impact)
+
+
+def _apply_overhead_line_to_totals(
+    cost_add: float,
+    revenue_deduct: float,
+    *,
+    inr_amount: float,
+    cost_impact: Optional[str],
+) -> Tuple[float, float]:
+    if inr_amount <= 0:
+        return cost_add, revenue_deduct
+    if cost_impact == "deduct_from_client":
+        revenue_deduct += inr_amount
+    else:
+        cost_add += inr_amount
+    return cost_add, revenue_deduct
+
+
 def _sum_overhead_economics(db: Session, enquiry_id: int) -> Tuple[float, float]:
     """
-    Overhead payments booked against the enquiry.
-    Returns (cost_addition, revenue_deduction):
-      - cost_impact == "add_to_shipping_line" -> added to cost
-      - cost_impact == "deduct_from_client"   -> deducted from revenue
-    Foreign currency amounts convert via Ocean Freight on the final quote:
-      add_to_shipping_line -> shipping-line Ex. Rate; deduct_from_client -> client Cl. Ex.
+    Overheads for dashboard economics.
+    Planned final-quote lines are authoritative until Finance books (paid/booked/UTR);
+    then the payment row is used. Finance-only rows (no plan) always use the payment.
     """
-    rows = (
+    from backend.services.final_quote_overhead_service import overhead_payment_is_editable
+
+    plans = (
+        db.query(FinalQuoteOverhead)
+        .filter(FinalQuoteOverhead.enquiry_id == enquiry_id)
+        .all()
+    )
+    payments = (
         db.query(OverheadPayment)
         .filter(OverheadPayment.enquiry_id == enquiry_id)
         .all()
     )
+    payment_by_id = {p.id: p for p in payments}
+    covered_payment_ids: set[int] = set()
+
     cost_add = 0.0
     revenue_deduct = 0.0
-    for row in rows:
-        inr_amount = overhead_amount_inr(
-            db, enquiry_id, row.amount, row.currency, row.cost_impact
+
+    for plan in plans:
+        payment = (
+            payment_by_id.get(plan.overhead_payment_id)
+            if plan.overhead_payment_id
+            else None
         )
-        if inr_amount <= 0:
-            continue
-        if row.cost_impact == "deduct_from_client":
-            revenue_deduct += inr_amount
+        if payment:
+            covered_payment_ids.add(payment.id)
+
+        if payment and not overhead_payment_is_editable(payment):
+            amount, currency, impact = (
+                payment.amount,
+                payment.currency,
+                payment.cost_impact,
+            )
         else:
-            cost_add += inr_amount
+            amount, currency, impact = (
+                plan.amount,
+                plan.currency,
+                plan.cost_impact,
+            )
+
+        inr = _overhead_line_inr(
+            db, enquiry_id, amount=amount, currency=currency, cost_impact=impact
+        )
+        cost_add, revenue_deduct = _apply_overhead_line_to_totals(
+            cost_add, revenue_deduct, inr_amount=inr, cost_impact=impact
+        )
+
+    for payment in payments:
+        if payment.id in covered_payment_ids:
+            continue
+        inr = _overhead_line_inr(
+            db,
+            enquiry_id,
+            amount=payment.amount,
+            currency=payment.currency,
+            cost_impact=payment.cost_impact,
+        )
+        cost_add, revenue_deduct = _apply_overhead_line_to_totals(
+            cost_add,
+            revenue_deduct,
+            inr_amount=inr,
+            cost_impact=payment.cost_impact,
+        )
+
     return round(cost_add, 2), round(revenue_deduct, 2)
 
 
