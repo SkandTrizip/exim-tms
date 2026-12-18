@@ -51,18 +51,98 @@ function canApproveVendorShippingInvoice() {
     return u === 'operations' || u === 'rohit' || u === 'admin';
 }
 
+function getConfigUsernameList(configKey) {
+    if (!window.CONFIG || !CONFIG[configKey]) return [];
+    let list = CONFIG[configKey];
+    if (typeof list === 'string') {
+        try {
+            list = JSON.parse(list);
+        } catch (_) {
+            return [];
+        }
+    }
+    return Array.isArray(list) ? list.map((u) => String(u).toLowerCase()) : [];
+}
+
+/** Nihal / Ajeet / Chandrashekhar — Finance → Create Invoice + Masters only. */
+function isInvoiceBookerOnlyUser() {
+    const u = getSessionUsername().toLowerCase();
+    if (!u) return false;
+    if (getConfigUsernameList('adminUsers').includes(u)) return false;
+    return getConfigUsernameList('invoiceBookerUsers').includes(u);
+}
+
+function invoiceBookerAllowedHash(hash) {
+    const h = String(hash || '').toLowerCase();
+    if (h === '#finance-invoices') return true;
+    if (h === '#finance' || h === '#finance-payments' || h === '#finance-received') return false;
+    if (h === '#masters' || h.startsWith('#masters-')) return true;
+    return false;
+}
+
+function applyInvoiceBookerNavRestrictions() {
+    const hideNav = (id) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    };
+    [
+        'navGlobe',
+        'navDashboard',
+        'navInvoiceTracker',
+        'navEnquiries',
+        'navPricing',
+        'navTracking',
+        'navFinancePayments',
+        'navFinanceReceived',
+    ].forEach(hideNav);
+
+    const settingsSub = document.getElementById('settingsSubnav');
+    if (settingsSub) {
+        settingsSub.querySelectorAll('a').forEach((a) => {
+            const href = (a.getAttribute('href') || '').toLowerCase();
+            if (href.includes('generate-hbl') || href.includes('hbl')) {
+                a.closest('li')?.remove();
+            }
+        });
+    }
+
+    const brand = document.querySelector('.rail-brand');
+    if (brand) brand.setAttribute('href', '#finance-invoices');
+
+    const financeGroup = document.getElementById('financeRailGroup');
+    if (financeGroup) financeGroup.classList.add('is-open');
+}
+
+function guardInvoiceBookerStandalonePages() {
+    if (!isInvoiceBookerOnlyUser()) return;
+    const path = (window.location.pathname || '').toLowerCase();
+    if (path.includes('/login')) return;
+    if (path.includes('create-invoice')) return;
+    const onAppShell = !!document.querySelector('.app-shell');
+    if (onAppShell) return;
+    window.location.replace('/#finance-invoices');
+}
+
+window.isInvoiceBookerOnlyUser = isInvoiceBookerOnlyUser;
+window.invoiceBookerAllowedHash = invoiceBookerAllowedHash;
+window.applyInvoiceBookerNavRestrictions = applyInvoiceBookerNavRestrictions;
+
 function isShippingInvoiceApproved(status) {
     if (!status || !status.shipping_invoice) return false;
     return !!(status.shipping_invoice_approved || status.shipping_invoice_approved_at);
 }
 
 document.addEventListener('DOMContentLoaded', function () {
+    guardInvoiceBookerStandalonePages();
     const user = localStorage.getItem('user');
     if (user) {
         const userNameDisplay = document.getElementById('userNameDisplay');
         const userAvatar = document.querySelector('.user-avatar');
         if (userNameDisplay) userNameDisplay.textContent = user;
         if (userAvatar) userAvatar.textContent = user.substring(0, 2).toUpperCase();
+    }
+    if (isInvoiceBookerOnlyUser()) {
+        applyInvoiceBookerNavRestrictions();
     }
     hideEmbeddedDrawerBackButtons();
 });

@@ -12,7 +12,10 @@ from backend.models.final_quote_overhead import FinalQuoteOverhead
 from backend.models.finance import OverheadPayment
 from backend.models.overhead import Overhead
 from backend.schemas.final_quote import FinalQuoteOverheadPlan
-from backend.services.enquiry_economics_service import _overhead_conversion_rate
+from backend.services.enquiry_economics_service import (
+    _overhead_conversion_rate,
+    sync_enquiry_economics,
+)
 from backend.services.payee_service import resolve_payee_for_booking
 from backend.utils.logger import logger
 
@@ -53,6 +56,48 @@ def _payment_is_editable(payment: OverheadPayment) -> bool:
     if payment.utr_number:
         return False
     return True
+
+
+def overhead_payment_is_editable(payment: OverheadPayment) -> bool:
+    """Public alias for Finance PATCH and planned-overhead sync."""
+    return _payment_is_editable(payment)
+
+
+def _linked_overhead_payment_ids(db: Session, enquiry_id: int) -> Set[int]:
+    rows = (
+        db.query(FinalQuoteOverhead.overhead_payment_id)
+        .filter(FinalQuoteOverhead.enquiry_id == enquiry_id)
+        .all()
+    )
+    return {row[0] for row in rows if row[0] is not None}
+
+
+def _find_unlinked_editable_payment(
+    db: Session,
+    enquiry_id: int,
+    *,
+    overhead_id: Optional[int],
+    overhead_name: str,
+    cost_impact: str,
+) -> Optional[OverheadPayment]:
+    """Reuse a Finance-booked overhead row instead of creating a duplicate."""
+    linked = _linked_overhead_payment_ids(db, enquiry_id)
+    candidates = (
+        db.query(OverheadPayment)
+        .filter(OverheadPayment.enquiry_id == enquiry_id)
+        .order_by(OverheadPayment.id.asc())
+        .all()
+    )
+    name_key = (overhead_name or "").strip().lower()
+    impact = (cost_impact or "add_to_shipping_line").strip()
+    for row in candidates:
+        if row.id in linked or not _payment_is_editable(row):
+            continue
+        if overhead_id and row.overhead_id == overhead_id:
+            return row
+        if (row.overhead_name or "").strip().lower() == name_key and (row.cost_impact or "") == impact:
+            return row
+    return None
 
 
 def _resolve_overhead_name(db: Session, line: FinalQuoteOverheadPlan) -> str:
@@ -178,6 +223,14 @@ def sync_planned_overheads(
             )
 
         if payment is None:
+            payment = _find_unlinked_editable_payment(
+                db,
+                final.enquiry_id,
+                overhead_id=overhead_id,
+                overhead_name=overhead_name,
+                cost_impact=cost_impact,
+            )
+        if payment is None:
             payment = OverheadPayment(
                 enquiry_id=final.enquiry_id,
                 overhead_id=overhead_id,
@@ -194,7 +247,6 @@ def sync_planned_overheads(
             )
             db.add(payment)
             db.flush()
-            plan_row.overhead_payment_id = payment.id
         elif _payment_is_editable(payment):
             payment.overhead_id = overhead_id
             payment.overhead_name = overhead_name
@@ -211,6 +263,7 @@ def sync_planned_overheads(
                 payment.id,
                 plan_row.id,
             )
+        plan_row.overhead_payment_id = payment.id
 
     for row in existing:
         if row.id in keep_ids:
@@ -233,3 +286,5 @@ def sync_planned_overheads(
             )
             row.overhead_payment_id = None
         db.delete(row)
+
+    sync_enquiry_economics(db, final.enquiry_id, commit=False)

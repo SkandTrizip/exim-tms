@@ -2867,6 +2867,16 @@ window.addEventListener('hashchange', handleRouting);
 
 function handleRouting() {
     const hash = window.location.hash;
+    if (typeof isInvoiceBookerOnlyUser === 'function' && isInvoiceBookerOnlyUser()) {
+        if (!invoiceBookerAllowedHash(hash)) {
+            if (hash !== '#finance-invoices') {
+                window.location.hash = '#finance-invoices';
+            }
+            showFinanceView('invoices');
+            return;
+        }
+    }
+
     const shipmentMatch = hash.match(/^#shipment\/(\d+)$/);
     if (shipmentMatch) {
         showShipmentDetailView(parseInt(shipmentMatch[1], 10));
@@ -3058,7 +3068,10 @@ async function showFinanceView(subView = null) {
     const financeGroup = document.getElementById('financeRailGroup');
     closeOtherRailGroups(financeGroup);
 
-    const section = subView || currentFinanceSubView || 'payments';
+    let section = subView || currentFinanceSubView || 'payments';
+    if (typeof isInvoiceBookerOnlyUser === 'function' && isInvoiceBookerOnlyUser()) {
+        section = 'invoices';
+    }
     setActiveStatusSection('finance', section);
 
     const title = document.querySelector('#financeView .view-h1');

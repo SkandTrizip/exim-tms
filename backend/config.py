@@ -108,14 +108,21 @@ AUTH_USERS = [
     {"username": "ca@logipod.in", "full_name":"Shobhit","password": "ca@4569!#", "is_admin": False},
     {"username": "Sales", "full_name":"Sales","password": "sales@4567!#", "is_admin": False},
     {"username": "ashish@logipod.in", "full_name":"Ashish","password": "Ashish@4567!#", "is_admin": False},
-    {"username": "Nihal", "full_name": "Nihal Singh", "password": "nihal@4571!#", "is_admin": False},
-    {"username": "Ajeet", "full_name": "Ajeet", "password": "ajeet@4572!#", "is_admin": False},
-    {"username": "Chandrashekhar", "full_name": "Chandrashekhar", "password": "chandrashekhar@4573!#", "is_admin": False},
+    {"username": "Nihal", "full_name": "Nihal Singh", "password": "nihal@4571!#", "is_admin": False, "role": "invoice_booker"},
+    {"username": "Ajeet", "full_name": "Ajeet", "password": "ajeet@4572!#", "is_admin": False, "role": "invoice_booker"},
+    {"username": "Chandrashekhar", "full_name": "Chandrashekhar", "password": "chandrashekhar@4573!#", "is_admin": False, "role": "invoice_booker"},
 
 ]
 
 # Admin usernames (case-insensitive check is done in code)
 ADMIN_USERS = [u["username"].lower() for u in AUTH_USERS if u.get("is_admin")]
+
+# Finance: Create Invoice + Zoho booking only (limited nav in the app shell)
+INVOICE_BOOKER_USERS = [
+    u["username"].lower()
+    for u in AUTH_USERS
+    if (u.get("role") or "").strip().lower() == "invoice_booker"
+]
 
 # May approve shipping-line vendor invoice → unlocks Finance → Create Invoice
 FINANCE_INVOICE_APPROVER_USERS = list(

@@ -450,7 +450,7 @@ function updateInvoiceStatusPill() {
         const irn = (document.getElementById('irn_val')?.value || '').trim();
         pill.textContent = irn ? 'Recorded · In Zoho · IRN' : 'Recorded · In Zoho';
         pill.className = 'ci-status-pill ci-status-pill--recorded';
-        pill.title = irn ? '' : 'Use Sync IRN from Zoho after e-invoice is pushed in Zoho Books';
+        pill.title = irn ? '' : 'Sync IRN: Atlas pushes the invoice to IRP in Zoho, then copies the IRN here';
         return;
     }
     if (st === 'pending') {

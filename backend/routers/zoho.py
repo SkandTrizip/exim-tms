@@ -188,7 +188,7 @@ def sync_atlas_invoice_irn_from_zoho(
     db: Session = Depends(get_db),
     _user: User = Depends(_require_user),
 ):
-    """Copy e-invoice IRN from Zoho Books into the Atlas invoice."""
+    """Push e-invoice to IRP in Zoho, then copy generated IRN into the Atlas invoice."""
     _require_receivables_enabled()
     try:
         row, updated = sync_tms_invoice_irn_from_zoho(db, invoice_id, force=force)
@@ -197,7 +197,11 @@ def sync_atlas_invoice_irn_from_zoho(
     except Exception as exc:
         logger.exception("Zoho IRN sync failed TMS invoice id=%s", invoice_id)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    msg = "IRN updated from Zoho." if updated else "IRN already matches Zoho — no change."
+    msg = (
+        "IRP push completed; IRN updated in Atlas."
+        if updated
+        else "IRN already matches Zoho — no change."
+    )
     return ZohoIrnSyncResponse(
         invoice_id=row.id,
         irn=row.irn,

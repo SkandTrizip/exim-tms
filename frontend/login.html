@@ -127,7 +127,12 @@
                     localStorage.setItem('isLoggedIn', 'true');
                     localStorage.setItem('user', data.username);
                     localStorage.setItem('token', data.access_token);
-                    window.location.href = '/';
+                    const bookers = (CONFIG.invoiceBookerUsers || []).map((u) => String(u).toLowerCase());
+                    if (bookers.includes(String(data.username || username).toLowerCase())) {
+                        window.location.href = '/#finance-invoices';
+                    } else {
+                        window.location.href = '/';
+                    }
                 } else {
                     const error = await response.json();
                     throw new Error(error.detail || 'Login failed. Please try again.');

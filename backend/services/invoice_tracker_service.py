@@ -10,17 +10,39 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from backend.models.enquiry import Enquiry
+from backend.models.enquiry_economics import EnquiryEconomics
 from backend.models.invoice import Invoice
-from backend.services.invoice_service import resolve_display_invoice_number
+from backend.services.invoice_service import (
+    is_atlas_pending_invoice_number,
+    is_legacy_lpe_invoice_number,
+    resolve_display_invoice_number,
+)
 from backend.utils.invoice_payment import is_payment_received
 
 
-def _display_invoice_number(inv: Invoice) -> Optional[str]:
-    return resolve_display_invoice_number(
+def tracker_invoice_number(inv: Invoice) -> Optional[str]:
+    """
+    Label for Finance tracker tables: Zoho number when booked, else customer ref
+    or legacy/draft TMS numbers (avoid blank rows when invoice exists).
+    """
+    primary = resolve_display_invoice_number(
         invoice_number=inv.invoice_number,
         zoho_invoice_number=inv.zoho_invoice_number,
         zoho_books_invoice_id=inv.zoho_books_invoice_id,
     )
+    if primary:
+        return primary
+    cust = (inv.customer_invoice_no or "").strip()
+    if cust:
+        return cust
+    raw = (inv.invoice_number or "").strip()
+    if raw and is_legacy_lpe_invoice_number(raw):
+        return raw
+    if raw and not is_atlas_pending_invoice_number(raw):
+        return raw
+    if raw and is_atlas_pending_invoice_number(raw):
+        return "Pending Zoho booking"
+    return None
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -99,6 +121,7 @@ def _serialize_invoice_row(
     destination: str,
     today: date,
     due_soon_days: int = 5,
+    economics_revenue_inr: Optional[float] = None,
 ) -> Dict[str, Any]:
     due = inv.payment_due_date
     days = _days_remaining(due, today)
@@ -125,12 +148,14 @@ def _serialize_invoice_row(
         "client_name": client_name or "",
         "origin": origin or "",
         "destination": destination or "",
-        "invoice_number": _display_invoice_number(inv),
+        "invoice_number": tracker_invoice_number(inv),
+        "customer_invoice_no": (inv.customer_invoice_no or "").strip() or None,
         "invoice_date": inv.invoice_date,
         "payment_due_date": due,
         "is_paid": paid,
         "payment_date": inv.payment_date,
         "received_amount": inv.received_amount,
+        "invoiced_amount": economics_revenue_inr,
         "item_type": getattr(inv, "item_type", "all") or "all",
         "currency_mode": getattr(inv, "currency_mode", None),
         "remark": getattr(inv, "remark", None),
@@ -171,6 +196,17 @@ def get_invoice_tracker_dashboard(
 
     rows = q.order_by(Invoice.payment_due_date.asc().nullslast(), Invoice.created_at.desc()).all()
 
+    enquiry_ids = list({inv.enquiry_id for inv, *_ in rows})
+    economics_by_enquiry: Dict[int, float] = {}
+    if enquiry_ids:
+        for eid, rev in (
+            db.query(EnquiryEconomics.enquiry_id, EnquiryEconomics.revenue_inr)
+            .filter(EnquiryEconomics.enquiry_id.in_(enquiry_ids))
+            .all()
+        ):
+            if rev is not None and float(rev) > 0:
+                economics_by_enquiry[int(eid)] = round(float(rev), 2)
+
     past_due: List[Dict[str, Any]] = []
     due_soon: List[Dict[str, Any]] = []
     open_upcoming: List[Dict[str, Any]] = []
@@ -200,7 +236,14 @@ def get_invoice_tracker_dashboard(
     for inv, enq_num, client, origin, dest in rows:
         paid = is_payment_received(inv)
         item = _serialize_invoice_row(
-            inv, enq_num, client, origin, dest, today, due_soon_days=due_soon_days
+            inv,
+            enq_num,
+            client,
+            origin,
+            dest,
+            today,
+            due_soon_days=due_soon_days,
+            economics_revenue_inr=economics_by_enquiry.get(inv.enquiry_id),
         )
         client_key = (client or "Unknown").strip() or "Unknown"
 

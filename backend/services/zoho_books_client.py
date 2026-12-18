@@ -574,6 +574,14 @@ def get_invoice_einvoice(invoice_id: str) -> Dict[str, Any]:
     return books_request("GET", f"invoices/{iid}/einvoice")
 
 
+def push_invoice_einvoice_to_irp(invoice_id: str) -> Dict[str, Any]:
+    """Submit invoice e-invoice to India IRP (or UAE Peppol) via Zoho Books."""
+    iid = (invoice_id or "").strip()
+    if not iid:
+        raise ZohoBooksError("invoice_id is required")
+    return books_request("POST", f"invoices/{iid}/einvoice/push")
+
+
 def fetch_invoice_einvoice_from_portal(invoice_id: str) -> Dict[str, Any]:
     """Refresh e-invoice / IRN details from IRP (India) into Zoho Books."""
     iid = (invoice_id or "").strip()

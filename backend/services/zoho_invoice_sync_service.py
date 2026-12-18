@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 _IRN_HEX_RE = re.compile(r"^[a-f0-9]{64}$", re.IGNORECASE)
@@ -554,6 +555,36 @@ def extract_irn_from_zoho_payload(payload: Any) -> Optional[str]:
     return walk(payload)
 
 
+def _einvoice_push_benign_failure(exc: zoho_books_client.ZohoBooksError) -> bool:
+    """True when push can be skipped (invoice already on IRP)."""
+    msg = str(exc).lower()
+    benign_fragments = (
+        "already",
+        "has been pushed",
+        "has been e-invoiced",
+        "e-invoice has already",
+        "irn has been generated",
+        "duplicate",
+    )
+    return any(fragment in msg for fragment in benign_fragments)
+
+
+def _load_irn_from_zoho_invoice(zoho_id: str, errors: List[str]) -> Optional[str]:
+    loaders = (
+        ("einvoice", zoho_books_client.get_invoice_einvoice),
+        ("invoice", zoho_books_client.get_invoice),
+    )
+    for loader_name, loader in loaders:
+        try:
+            payload = loader(zoho_id)
+            irn = extract_irn_from_zoho_payload(payload)
+            if irn:
+                return irn
+        except zoho_books_client.ZohoBooksError as exc:
+            errors.append(f"{loader_name}: {exc}")
+    return None
+
+
 def sync_tms_invoice_irn_from_zoho(
     db: Session,
     invoice_id: int,
@@ -561,7 +592,7 @@ def sync_tms_invoice_irn_from_zoho(
     force: bool = False,
 ) -> Tuple[Invoice, bool]:
     """
-    Pull IRN from Zoho Books (e-invoice) into invoices.irn.
+    Push e-invoice to IRP in Zoho, refresh from portal, then store IRN on invoices.irn.
     Returns (row, updated).
     """
     if not zoho_receivables_enabled():
@@ -588,28 +619,34 @@ def sync_tms_invoice_irn_from_zoho(
     fetch_errors: List[str] = []
 
     try:
-        zoho_books_client.fetch_invoice_einvoice_from_portal(zoho_id)
+        push_resp = zoho_books_client.push_invoice_einvoice_to_irp(zoho_id)
+        irn = extract_irn_from_zoho_payload(push_resp)
+        if irn:
+            logger.info("IRN returned from Zoho e-invoice push invoice zoho_id=%s", zoho_id)
     except zoho_books_client.ZohoBooksError as exc:
-        fetch_errors.append(str(exc))
-
-    for loader_name, loader in (
-        ("einvoice", zoho_books_client.get_invoice_einvoice),
-        ("invoice", zoho_books_client.get_invoice),
-    ):
-        try:
-            payload = loader(zoho_id)
-            irn = extract_irn_from_zoho_payload(payload)
-            if irn:
-                break
-        except zoho_books_client.ZohoBooksError as exc:
-            fetch_errors.append(f"{loader_name}: {exc}")
+        if _einvoice_push_benign_failure(exc):
+            logger.info("Zoho e-invoice push skipped (already on IRP): %s", exc)
+        else:
+            fetch_errors.append(f"push: {exc}")
 
     if not irn:
-        hint = (
-            " Push the e-invoice to IRP in Zoho Books, then use Sync IRN again."
-        )
+        for attempt in range(3):
+            if attempt > 0:
+                time.sleep(2)
+            try:
+                zoho_books_client.fetch_invoice_einvoice_from_portal(zoho_id)
+            except zoho_books_client.ZohoBooksError as exc:
+                fetch_errors.append(f"fetch(attempt {attempt + 1}): {exc}")
+            irn = _load_irn_from_zoho_invoice(zoho_id, fetch_errors)
+            if irn:
+                break
+
+    if not irn:
         detail = fetch_errors[-1] if fetch_errors else "IRN not present in Zoho response yet."
-        raise ValueError(f"No IRN found in Zoho. {detail}{hint}")
+        raise ValueError(
+            f"No IRN found after IRP push/fetch. {detail} "
+            "Check GST/e-invoice settings in Zoho Books and try again."
+        )
 
     if existing and existing.lower() == irn.lower():
         return row, False

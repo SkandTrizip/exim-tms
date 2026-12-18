@@ -66,8 +66,14 @@
     function renderRow(inv, soonDays) {
         const meta = invoiceMeta(inv);
         const received = invoicePaymentReceived(inv);
-        const amount = received && inv.received_amount != null
-            ? `₹${Number(inv.received_amount).toLocaleString()}`
+        const invNo = (
+            (inv.invoice_number || inv.customer_invoice_no || '').trim()
+        );
+        const amountValue = received
+            ? inv.received_amount
+            : (inv.invoiced_amount != null ? inv.invoiced_amount : null);
+        const amount = amountValue != null && Number.isFinite(Number(amountValue))
+            ? `₹${Math.round(Number(amountValue)).toLocaleString()}`
             : '—';
         const recordBtn = typeof renderFinanceDrawerActionBtn === 'function' && !received
             ? renderFinanceDrawerActionBtn('finance-received', inv.id, {
@@ -87,8 +93,8 @@
         return `
             <tr>
                 <td>
-                    <a class="cell-enquiry-id" href="#" onclick="openActionModal('view-sale', ${inv.enquiry_id || 0}); return false;">${escape(inv.enquiry_number || '—')}</a>
-                    <div class="cell-enquiry-meta">${escape(inv.invoice_number || '')}${meta ? ` · ${escape(meta)}` : ''}</div>
+                    <div class="cell-enquiry-id" style="font-weight:600;">${escape(invNo || '—')}</div>
+                    <a class="cell-enquiry-meta" href="#" onclick="openActionModal('view-sale', ${inv.enquiry_id || 0}); return false;">${escape(inv.enquiry_number || '—')}</a>${meta ? ` · <span class="cell-enquiry-meta">${escape(meta)}</span>` : ''}
                 </td>
                 <td class="cell-upper">${escape(inv.client_name || '—')}</td>
                 <td class="cell-muted">${formatDate(inv.payment_due_date)}</td>

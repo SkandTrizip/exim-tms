@@ -2,6 +2,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models.finance import ShippingPayment, OverheadPayment
+from backend.models.final_quote_overhead import FinalQuoteOverhead
+from backend.services.final_quote_overhead_service import overhead_payment_is_editable
 from backend.models.shipment_status import ShipmentStatus
 from backend.models.overhead import Overhead
 from backend.models.payee import Payee
@@ -160,6 +162,19 @@ class OverheadPaymentBook(BaseModel):
     status: Optional[str] = "paid"  # booked | paid
 
 
+class OverheadPaymentUpdate(BaseModel):
+    overhead_id: Optional[int] = None
+    overhead_name: Optional[str] = None
+    pay_to_type: Optional[str] = None
+    pay_to_name: Optional[str] = None
+    cost_impact: Optional[str] = None
+    payee_id: Optional[int] = None
+    new_payee: Optional[NewPayeeInline] = None
+    description: Optional[str] = None
+    amount: Optional[float] = None
+    currency: Optional[str] = None
+
+
 def _resolve_payee(db: Session, payment: "OverheadPaymentCreate") -> "Payee | None":
     if payment.new_payee and payment.new_payee.payee_name:
         return resolve_payee_for_booking(
@@ -280,6 +295,113 @@ def get_overhead_payments(enquiry_id: int, db: Session = Depends(get_db)):
         .all()
     )
     return [serialize_overhead_payment(db, row) for row in rows]
+
+
+@router.patch("/overhead-payment/{id}")
+def update_overhead_payment(
+    id: int,
+    data: OverheadPaymentUpdate,
+    db: Session = Depends(get_db),
+):
+    record = db.query(OverheadPayment).filter(OverheadPayment.id == id).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="Overhead payment not found")
+    if not overhead_payment_is_editable(record):
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot change this overhead — it is already booked or paid.",
+        )
+
+    cost_impact = data.cost_impact if data.cost_impact is not None else record.cost_impact
+    currency = (
+        (data.currency or record.currency or "INR").upper()
+        if data.currency is not None or record.currency
+        else "INR"
+    )
+    amount = data.amount if data.amount is not None else record.amount
+    if amount is not None and amount <= 0:
+        raise HTTPException(status_code=400, detail="Amount must be greater than zero.")
+
+    if currency != "INR":
+        roe = _overhead_conversion_rate(db, record.enquiry_id, cost_impact or "add_to_shipping_line")
+        if roe is None or roe <= 0:
+            rate_label = (
+                "client (Cl. Ex.) rate"
+                if cost_impact == "deduct_from_client"
+                else "shipping-line exchange rate"
+            )
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Cannot use {currency} — Ocean Freight {rate_label} "
+                    "not found on the final quote for this job."
+                ),
+            )
+
+    if data.overhead_name is not None:
+        record.overhead_name = data.overhead_name
+    if data.overhead_id is not None:
+        record.overhead_id = data.overhead_id
+    if data.cost_impact is not None:
+        record.cost_impact = data.cost_impact
+    if data.description is not None:
+        record.description = data.description
+    if data.amount is not None:
+        record.amount = data.amount
+    if data.currency is not None:
+        record.currency = currency
+
+    pay_to_type = data.pay_to_type or record.pay_to_type or "payee"
+    if data.pay_to_type is not None or data.payee_id is not None or data.new_payee is not None or data.pay_to_name is not None:
+        if pay_to_type == "shipping_line":
+            record.pay_to_type = "shipping_line"
+            record.payee_id = None
+            record.payee_name = data.pay_to_name if data.pay_to_name is not None else record.payee_name
+        else:
+            stub = OverheadPaymentCreate(
+                enquiry_id=record.enquiry_id,
+                amount=amount or record.amount or 0,
+                payee_id=data.payee_id if data.payee_id is not None else record.payee_id,
+                new_payee=data.new_payee,
+                created_by="finance",
+            )
+            payee = _resolve_payee(db, stub) if (data.new_payee or data.payee_id) else None
+            record.pay_to_type = "payee"
+            if payee:
+                record.payee_id = payee.id
+                record.payee_name = payee.payee_name
+            elif data.pay_to_name is not None:
+                record.payee_name = data.pay_to_name
+
+    plan = (
+        db.query(FinalQuoteOverhead)
+        .filter(FinalQuoteOverhead.overhead_payment_id == record.id)
+        .first()
+    )
+    if plan:
+        if data.overhead_id is not None:
+            plan.overhead_id = data.overhead_id
+        if data.overhead_name is not None:
+            plan.overhead_name = record.overhead_name
+        if data.cost_impact is not None:
+            plan.cost_impact = record.cost_impact
+        if data.amount is not None:
+            plan.amount = record.amount
+        if data.currency is not None:
+            plan.currency = record.currency
+        if data.description is not None:
+            plan.description = record.description
+        if data.pay_to_type is not None:
+            plan.pay_to_type = record.pay_to_type
+        if record.payee_id is not None:
+            plan.payee_id = record.payee_id
+        if record.payee_name is not None:
+            plan.payee_name = record.payee_name
+
+    db.commit()
+    db.refresh(record)
+    _resync_economics(db, record.enquiry_id)
+    return serialize_overhead_payment(db, record)
 
 
 @router.patch("/overhead-payment/{id}/book")

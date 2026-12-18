@@ -17,7 +17,13 @@ from backend.models.payee import Payee
 from backend.models.final_quote import FinalQuote, FinalQuoteContainer, FinalQuoteCharge
 from backend.models.final_quote_overhead import FinalQuoteOverhead
 from backend.models.enquiry_economics import EnquiryEconomics
-from backend.config import get_frontend_config, UPLOAD_DIR, API_URL, ADMIN_USERS
+from backend.config import (
+    get_frontend_config,
+    UPLOAD_DIR,
+    API_URL,
+    ADMIN_USERS,
+    INVOICE_BOOKER_USERS,
+)
 from backend.utils.logger import logger
 import json
 
@@ -373,6 +379,7 @@ def _build_config_js() -> str:
 const CONFIG = {json.dumps(config_dict)};
 CONFIG.API_URL = {api_base_js};
 CONFIG.adminUsers = {json.dumps(ADMIN_USERS)};
+CONFIG.invoiceBookerUsers = {json.dumps(INVOICE_BOOKER_USERS)};
 """
 
 
