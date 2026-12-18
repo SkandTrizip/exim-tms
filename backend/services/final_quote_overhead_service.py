@@ -63,6 +63,88 @@ def overhead_payment_is_editable(payment: OverheadPayment) -> bool:
     return _payment_is_editable(payment)
 
 
+def propagate_overhead_master_to_bookings(
+    db: Session,
+    overhead_id: int,
+    *,
+    overhead_name: Optional[str] = None,
+    amount: Optional[float] = None,
+    currency: Optional[str] = None,
+    description: Optional[str] = None,
+) -> List[int]:
+    """
+    Push catalogue edits onto editable Finance bookings (and linked final-quote
+    plan rows). Booked/paid rows are left unchanged. Returns enquiry ids to resync.
+    """
+    if amount is None and currency is None and overhead_name is None and description is None:
+        return []
+
+    payments = (
+        db.query(OverheadPayment)
+        .filter(OverheadPayment.overhead_id == overhead_id)
+        .all()
+    )
+    enquiry_ids: List[int] = []
+    seen: Set[int] = set()
+
+    for payment in payments:
+        if not _payment_is_editable(payment):
+            logger.info(
+                "Skipped propagating overhead master id=%s to payment id=%s (already booked/paid)",
+                overhead_id,
+                payment.id,
+            )
+            continue
+
+        dirty = False
+        if overhead_name is not None and payment.overhead_name != overhead_name:
+            payment.overhead_name = overhead_name
+            dirty = True
+        if amount is not None and payment.amount != amount:
+            payment.amount = amount
+            dirty = True
+        if currency is not None:
+            curr = (currency or "INR").upper()
+            if (payment.currency or "INR").upper() != curr:
+                payment.currency = curr
+                dirty = True
+        if description is not None and payment.description != description:
+            payment.description = description
+            dirty = True
+
+        if not dirty:
+            continue
+
+        plan = (
+            db.query(FinalQuoteOverhead)
+            .filter(FinalQuoteOverhead.overhead_payment_id == payment.id)
+            .first()
+        )
+        if plan:
+            if overhead_name is not None:
+                plan.overhead_name = payment.overhead_name
+            if amount is not None:
+                plan.amount = payment.amount
+            if currency is not None:
+                plan.currency = payment.currency
+            if description is not None:
+                plan.description = payment.description
+
+        if payment.enquiry_id not in seen:
+            seen.add(payment.enquiry_id)
+            enquiry_ids.append(payment.enquiry_id)
+
+        logger.info(
+            "Propagated overhead master id=%s to payment id=%s enquiry=%s amount=%s",
+            overhead_id,
+            payment.id,
+            payment.enquiry_id,
+            payment.amount,
+        )
+
+    return enquiry_ids
+
+
 def reconcile_planned_overheads_to_payments(db: Session, enquiry_id: int) -> int:
     """Align editable Finance overhead rows with saved final-quote plan amounts."""
     plans = (

@@ -794,8 +794,7 @@ def sync_enquiry_economics(
     if (
         not has_quote_economics_source(db, enquiry_id)
         and not has_additional_economics
-        and not (booking_cancelled and has_overhead_economics)
-        and not (booking_cancelled and has_additional_economics)
+        and not has_overhead_economics
     ):
         return None
 

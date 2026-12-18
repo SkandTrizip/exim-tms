@@ -80,3 +80,38 @@ def test_reconcile_updates_editable_payment_amount(monkeypatch):
     n = mod.reconcile_planned_overheads_to_payments(DB(), 99)
     assert n == 1
     assert pay.amount == 2500
+
+
+def test_propagate_master_updates_editable_booking_amount():
+    from backend.services import final_quote_overhead_service as mod
+    from backend.models.final_quote_overhead import FinalQuoteOverhead
+    from backend.models.finance import OverheadPayment
+
+    pay = _Pay(
+        id=3,
+        enquiry_id=42,
+        amount=1000,
+        currency="INR",
+        overhead_name="OV079",
+        description=None,
+        status="to_be_booked",
+        utr_number=None,
+    )
+
+    class DB:
+        def query(self, model):
+            if model is OverheadPayment:
+                class PQ(_Q):
+                    def filter(self, *a, **k):
+                        return _Q([pay])
+                return PQ([])
+            if model is FinalQuoteOverhead:
+                class FQ(_Q):
+                    def filter(self, *a, **k):
+                        return _Q([])
+                return FQ([])
+            return _Q([])
+
+    ids = mod.propagate_overhead_master_to_bookings(DB(), 9, amount=4500)
+    assert ids == [42]
+    assert pay.amount == 4500

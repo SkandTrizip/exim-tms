@@ -29,6 +29,7 @@ from backend.utils.logger import logger
 def _resync_economics(db: Session, enquiry_id: int) -> None:
     """Refresh enquiry_economics after an overhead change; never break the request."""
     try:
+        db.expire_all()
         sync_enquiry_economics(db, enquiry_id, commit=True)
     except Exception:
         logger.exception("Failed to resync enquiry economics for enquiry %s", enquiry_id)

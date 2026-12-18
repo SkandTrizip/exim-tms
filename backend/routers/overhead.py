@@ -12,6 +12,11 @@ from backend.schemas.overhead import (
 )
 from backend.routers.auth import get_current_user, require_admin
 from backend.models.user import User
+from backend.services.enquiry_economics_service import sync_enquiry_economics
+from backend.services.final_quote_overhead_service import (
+    propagate_overhead_master_to_bookings,
+)
+from backend.utils.logger import logger
 
 router = APIRouter()
 
@@ -97,12 +102,33 @@ def update_overhead(id: int, data: OverheadUpdate, db: Session = Depends(get_db)
     ov = db.query(Overhead).filter(Overhead.id == id).first()
     if not ov:
         raise HTTPException(status_code=404, detail="Overhead not found")
-    for key, value in data.dict(exclude_none=True).items():
+    updates = data.dict(exclude_none=True)
+    for key, value in updates.items():
         if key in ("status", "submitted_by"):
             continue
         setattr(ov, key, value)
+
+    enquiry_ids = propagate_overhead_master_to_bookings(
+        db,
+        ov.id,
+        overhead_name=updates.get("overhead_name"),
+        amount=updates.get("default_amount"),
+        currency=updates.get("default_currency"),
+        description=updates.get("description"),
+    )
     db.commit()
     db.refresh(ov)
+
+    for enquiry_id in enquiry_ids:
+        try:
+            db.expire_all()
+            sync_enquiry_economics(db, enquiry_id, commit=True)
+        except Exception:
+            logger.exception(
+                "Failed to resync enquiry economics for enquiry %s after overhead master %s update",
+                enquiry_id,
+                ov.id,
+            )
     return ov
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)

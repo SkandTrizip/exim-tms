@@ -32,3 +32,5 @@
 2026-10-30 18:03:42,968 - exim_tms - ERROR - Error fetching exchange rates: HTTPSConnectionPool(host='v6.exchangerate-api.com', port=443): Max retries exceeded with url: /v6/602d23926fb209dcce76d258/latest/USD (Caused by ProxyError('Unable to connect to proxy', OSError('Tunnel connection failed: 403 Forbidden')))
 2026-10-30 18:03:46,360 - exim_tms - INFO - Refreshed exchange rate cache (USD base, latest)
 2026-12-18 15:24:52,747 - exim_tms - INFO - Reconciled overhead payment id=7 from final quote plan id=1 enquiry=99 amount=2500
+2026-12-18 16:27:14,436 - exim_tms - INFO - Reconciled overhead payment id=7 from final quote plan id=1 enquiry=99 amount=2500
+2026-12-18 16:27:14,436 - exim_tms - INFO - Propagated overhead master id=9 to payment id=3 enquiry=42 amount=4500
