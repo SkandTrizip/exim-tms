@@ -321,6 +321,14 @@ def update_additional_invoice(
     return doc
 
 
+@router.delete("/additional-invoice/{doc_id}")
+def delete_additional_invoice(doc_id: int, db: Session = Depends(get_db)):
+    """Remove an uploaded additional invoice if it has not been tax-invoiced."""
+    enquiry_id = document_service.delete_additional_invoice_document(db, doc_id)
+    sync_enquiry_economics(db, enquiry_id, commit=True)
+    return {"ok": True, "enquiry_id": enquiry_id}
+
+
 @router.post("/upload-single")
 def upload_single_document(
     enquiry_id: int = Form(...),

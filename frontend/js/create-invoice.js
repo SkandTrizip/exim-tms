@@ -936,15 +936,25 @@ async function loadAdditionalInvoiceDocs(presetAdditionalDocId = '') {
     const opts = ['<option value="">Select uploaded additional invoice…</option>'];
     for (const d of (additionalDocs || [])) {
         const meta = d.metadata_info || {};
-        const curr = (meta.currency || 'INR').toUpperCase();
-        const amt = meta.amount != null && meta.amount !== '' ? Number(meta.amount) : null;
+        const chargeLines = Array.isArray(meta.charges) && meta.charges.length
+            ? meta.charges
+            : (meta.charge_details || meta.amount != null
+                ? [{ charge_details: meta.charge_details, amount: meta.amount, currency: meta.currency, roe: meta.roe }]
+                : []);
+        const curr = (meta.currency || chargeLines[0]?.currency || 'INR').toUpperCase();
+        const amt = chargeLines.length
+            ? chargeLines.reduce((s, c) => s + (Number(c.amount) || 0), 0)
+            : (meta.amount != null && meta.amount !== '' ? Number(meta.amount) : null);
         const roe = meta.roe != null && meta.roe !== '' ? Number(meta.roe) : null;
         const amtPart = Number.isFinite(amt)
             ? ` · ${curr} ${amt.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
             : '';
-        const roePart = Number.isFinite(roe) && roe > 0 ? ` · ROE ${roe}` : '';
-        const desc = meta.charge_details ? ` · ${meta.charge_details}` : '';
-        const label = `Doc #${d.id}${desc}${amtPart}${roePart} • ${d.created_at ? new Date(d.created_at).toLocaleString() : ''}`;
+        const roePart = Number.isFinite(roe) && roe > 1 ? ` · ROE ${roe}` : '';
+        const desc = chargeLines.map((c) => c.charge_details).filter(Boolean).join(' + ')
+            || meta.charge_details
+            || '';
+        const descPart = desc ? ` · ${desc}` : '';
+        const label = `Doc #${d.id}${descPart}${amtPart}${roePart} • ${d.created_at ? new Date(d.created_at).toLocaleString() : ''}`;
         opts.push(`<option value="${String(d.id)}">${label}</option>`);
     }
     select.innerHTML = opts.join('');

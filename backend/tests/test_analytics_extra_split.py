@@ -122,6 +122,54 @@ class AdditionalLineItemHelperTests(unittest.TestCase):
         self.assertEqual(item.revenue_inr, 1500.0)
         self.assertEqual(item.doc_id, 11)
 
+    def test_two_charges_on_one_document(self):
+        doc = SimpleNamespace(
+            id=20,
+            enquiry_id=7,
+            created_at=datetime.datetime(2026, 8, 2),
+            metadata_info={
+                "currency": "USD",
+                "roe": 90,
+                "charges": [
+                    {"charge_details": "Demurrages", "hsn_sac": "996751", "amount": 250},
+                    {
+                        "charge_details": "Transportation at destination(by road)",
+                        "hsn_sac": "996751",
+                        "amount": 353,
+                    },
+                ],
+            },
+        )
+        items = list_additional_line_items([doc], containers=[])
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0].cost_inr, 22500.0)
+        self.assertEqual(items[1].cost_inr, 31770.0)
+        self.assertEqual(sum(i.revenue_inr for i in items), 54270.0)
+
+    def test_usd_placeholder_roe_uses_quote_client_rate(self):
+        doc = SimpleNamespace(
+            id=21,
+            enquiry_id=7,
+            created_at=datetime.datetime(2026, 8, 2),
+            metadata_info={
+                "charge_details": "Demurrages",
+                "amount": 250,
+                "currency": "USD",
+                "roe": 1,
+            },
+        )
+        ocean = SimpleNamespace(
+            account_type="On Your Account",
+            currency="USD",
+            charge_description="Ocean Freight",
+            exchange_rate=88.5,
+            vendor_exchange_rate=88.5,
+        )
+        item = additional_line_item_from_doc(doc, containers=[SimpleNamespace(charges=[ocean])])
+        self.assertIsNotNone(item)
+        self.assertEqual(item.cost_inr, 22125.0)
+        self.assertEqual(item.revenue_inr, 22125.0)
+
     def test_usd_doc_uses_saved_roe_without_quote(self):
         doc = SimpleNamespace(
             id=12,

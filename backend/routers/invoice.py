@@ -12,6 +12,7 @@ from backend.services.invoice_service import (
 )
 from backend.services import invoice_quote_service
 from backend.services import client_invoicing_service
+from backend.services.enquiry_economics_service import iter_additional_invoice_charges
 from pydantic import BaseModel
 
 from reportlab.pdfgen import canvas
@@ -492,61 +493,61 @@ def build_zoho_booking_preview(
             additional_docs = []
 
         for add_doc in additional_docs:
-            metadata = add_doc.metadata_info or {}
-            desc_val = metadata.get("charge_details", "Additional Charge")
-            sac_code = metadata.get("hsn_sac") or resolve_hsn_sac(desc_val, None)
-            gst_pct = igst_percent_for_charge(desc_val, gst_applicable=gst_applicable)
-            try:
-                curr_amt = float(metadata.get("amount", 0))
-            except (ValueError, TypeError):
-                curr_amt = 0.0
-            curr = (metadata.get("currency") or "INR").upper()
-            if apply_line_currency_split and not invoice_quote_service.belongs_to_currency_invoice(
-                curr, invoice_currency_bucket
-            ):
-                continue
-            meta_roe = metadata.get("roe", metadata.get("exchange_rate"))
-            try:
-                if usd_line_invoice:
-                    _, _, taxable_amt = invoice_quote_service.taxable_usd_for_additional_amount(
-                        curr_amt, recorded_usd_roe or 0.0
-                    )
-                else:
-                    _, _, taxable_amt = invoice_quote_service.taxable_inr_for_additional_amount(
-                        curr_amt, curr, containers or [], exchange_rate=meta_roe
-                    )
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            igst_amt = taxable_amt * (gst_pct / 100.0) if gst_applicable else 0.0
-            line_total = taxable_amt + igst_amt
-            sn += 1
-            grand_taxable += taxable_amt
-            grand_igst += igst_amt
-            grand_total += line_total
-            add_qty = 1.0
-            preview_rate, preview_curr = _zoho_preview_rate_currency(
-                usd_line_invoice=usd_line_invoice,
-                unit_rate_foreign=curr_amt,
-                taxable_amt=taxable_amt,
-                quantity=add_qty,
-                currency_label=currency_label,
-            )
-            lines.append(
-                {
-                    "index": sn,
-                    "item_description": _zoho_display_description(desc_val),
-                    "charge_description": desc_val,
-                    "hsn_sac": sac_code,
-                    "quantity": add_qty,
-                    "qty_label": "1 unit",
-                    "rate": preview_rate,
-                    "currency": preview_curr,
-                    "taxable_amount": round(taxable_amt, 2),
-                    "igst_percent": gst_pct if gst_applicable else 0,
-                    "igst_amount": round(igst_amt, 2),
-                    "amount": round(line_total, 2),
-                }
-            )
+            for charge in iter_additional_invoice_charges(add_doc.metadata_info):
+                desc_val = charge.get("charge_details") or "Additional Charge"
+                sac_code = charge.get("hsn_sac") or resolve_hsn_sac(desc_val, None)
+                gst_pct = igst_percent_for_charge(desc_val, gst_applicable=gst_applicable)
+                try:
+                    curr_amt = float(charge.get("amount", 0) or 0)
+                except (ValueError, TypeError):
+                    curr_amt = 0.0
+                curr = (charge.get("currency") or "INR").upper()
+                if apply_line_currency_split and not invoice_quote_service.belongs_to_currency_invoice(
+                    curr, invoice_currency_bucket
+                ):
+                    continue
+                meta_roe = charge.get("roe")
+                try:
+                    if usd_line_invoice:
+                        _, _, taxable_amt = invoice_quote_service.taxable_usd_for_additional_amount(
+                            curr_amt, recorded_usd_roe or 0.0
+                        )
+                    else:
+                        _, _, taxable_amt = invoice_quote_service.taxable_inr_for_additional_amount(
+                            curr_amt, curr, containers or [], exchange_rate=meta_roe
+                        )
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                igst_amt = taxable_amt * (gst_pct / 100.0) if gst_applicable else 0.0
+                line_total = taxable_amt + igst_amt
+                sn += 1
+                grand_taxable += taxable_amt
+                grand_igst += igst_amt
+                grand_total += line_total
+                add_qty = 1.0
+                preview_rate, preview_curr = _zoho_preview_rate_currency(
+                    usd_line_invoice=usd_line_invoice,
+                    unit_rate_foreign=curr_amt,
+                    taxable_amt=taxable_amt,
+                    quantity=add_qty,
+                    currency_label=currency_label,
+                )
+                lines.append(
+                    {
+                        "index": sn,
+                        "item_description": _zoho_display_description(desc_val),
+                        "charge_description": desc_val,
+                        "hsn_sac": sac_code,
+                        "quantity": add_qty,
+                        "qty_label": "1 unit",
+                        "rate": preview_rate,
+                        "currency": preview_curr,
+                        "taxable_amount": round(taxable_amt, 2),
+                        "igst_percent": gst_pct if gst_applicable else 0,
+                        "igst_amount": round(igst_amt, 2),
+                        "amount": round(line_total, 2),
+                    }
+                )
 
     if apply_line_currency_split and not lines and not (it_norm == "additional" and not additional_doc_id):
         bucket_label = (invoice_currency_bucket or "inr").upper()
@@ -1156,24 +1157,24 @@ def generate_invoice_pdf(
             ]
 
         for add_doc in additional_docs:
-            metadata = add_doc.metadata_info or {}
-            desc_val = metadata.get("charge_details", "Additional Charge")
+          for charge in iter_additional_invoice_charges(add_doc.metadata_info):
+            desc_val = charge.get("charge_details") or "Additional Charge"
 
             # Determine SAC and GST
-            sac_code = metadata.get("hsn_sac", "996511")
+            sac_code = charge.get("hsn_sac") or "996511"
             gst_pct = igst_percent_for_charge(desc_val, gst_applicable=gst_applicable)
 
             try:
-                curr_amt = float(metadata.get("amount", 0))
+                curr_amt = float(charge.get("amount", 0) or 0)
             except (ValueError, TypeError):
                 curr_amt = 0.0
 
-            curr = (metadata.get("currency") or "INR").upper()
+            curr = (charge.get("currency") or "INR").upper()
             if apply_line_currency_split and not invoice_quote_service.belongs_to_currency_invoice(
                 curr, invoice_currency_bucket
             ):
                 continue
-            meta_roe = metadata.get("roe", metadata.get("exchange_rate"))
+            meta_roe = charge.get("roe")
             try:
                 if usd_line_invoice:
                     curr_amt, roe_display, taxable_amt = (

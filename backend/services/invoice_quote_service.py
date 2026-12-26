@@ -189,7 +189,8 @@ def taxable_inr_for_additional_amount(
             roe_val = float(exchange_rate)
         except (TypeError, ValueError):
             roe_val = 0.0
-        if roe_val > 0:
+        # Ignore placeholder 1.00 on FX lines (form default) and use quote ROE.
+        if roe_val > 0 and not (curr != "INR" and abs(roe_val - 1.0) < 1e-9):
             roe_display = round(roe_val, 2)
 
     if roe_display is None:

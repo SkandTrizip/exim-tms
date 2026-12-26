@@ -274,6 +274,153 @@ function canEditAdditionalInvoiceDoc(docId) {
     return !additionalInvoiceIrnByDocId[String(docId)];
 }
 
+function additionalInvoiceQuoteRoe() {
+    const containers = (currentFinalQuoteData?.containers?.length
+        ? currentFinalQuoteData.containers
+        : currentPricingData?.containers) || [];
+    if (typeof findOceanFreightRoes !== 'function') return null;
+    const roes = findOceanFreightRoes(containers);
+    const client = Number(roes?.clientRoe);
+    const line = Number(roes?.lineRoe);
+    if (Number.isFinite(client) && client > 1) return client;
+    if (Number.isFinite(line) && line > 1) return line;
+    return null;
+}
+
+function additionalInvoiceChargeLines(meta) {
+    const rows = Array.isArray(meta?.charges) ? meta.charges : null;
+    if (rows && rows.length) {
+        return rows.map((r) => ({
+            charge_details: r.charge_details || '',
+            hsn_sac: r.hsn_sac || '',
+            amount: r.amount,
+            currency: r.currency || meta.currency,
+            roe: r.roe != null ? r.roe : meta.roe,
+        }));
+    }
+    if (meta && (meta.charge_details || meta.amount != null)) {
+        return [{
+            charge_details: meta.charge_details || '',
+            hsn_sac: meta.hsn_sac || '',
+            amount: meta.amount,
+            currency: meta.currency,
+            roe: meta.roe,
+        }];
+    }
+    return [];
+}
+
+function syncAdditionalInvoiceChargeRowButtons() {
+    const wrap = document.getElementById('add_inv_charge_rows');
+    if (!wrap) return;
+    const rows = wrap.querySelectorAll('.add-inv-charge-row');
+    rows.forEach((row) => {
+        const btn = row.querySelector('[data-remove-charge]');
+        if (btn) btn.style.visibility = rows.length > 1 ? 'visible' : 'hidden';
+    });
+}
+
+function addAdditionalInvoiceChargeRow(preset) {
+    const wrap = document.getElementById('add_inv_charge_rows');
+    if (!wrap) return;
+    const row = document.createElement('div');
+    row.className = 'add-inv-charge-row';
+    row.style.cssText = 'display:grid;grid-template-columns:minmax(140px,2fr) minmax(90px,0.9fr) minmax(90px,0.9fr) 36px;gap:8px;align-items:end;';
+    const desc = (preset && preset.charge_details) || '';
+    const hsn = (preset && preset.hsn_sac) || '';
+    const amt = preset && preset.amount != null ? preset.amount : '';
+    row.innerHTML = `
+        <div class="form-group" style="margin-bottom:0;">
+            <label style="font-size:11px;color:#64748b;margin-bottom:4px;display:block;">Charge details</label>
+            <input type="text" class="form-control add-inv-desc" placeholder="e.g. Demurrage" value="${String(desc).replace(/"/g, '&quot;')}"
+                style="padding:6px 10px;font-size:12px;">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+            <label style="font-size:11px;color:#64748b;margin-bottom:4px;display:block;">HSN/SAC</label>
+            <input type="text" class="form-control add-inv-hsn" placeholder="996511" value="${String(hsn).replace(/"/g, '&quot;')}"
+                style="padding:6px 10px;font-size:12px;">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+            <label style="font-size:11px;color:#64748b;margin-bottom:4px;display:block;">Amount</label>
+            <input type="number" class="form-control add-inv-amount" placeholder="Amount" step="0.01" value="${amt === '' ? '' : amt}"
+                style="padding:6px 10px;font-size:12px;">
+        </div>
+        <button type="button" class="btn btn-outline" data-remove-charge title="Remove charge"
+            style="padding:6px 8px;font-size:12px;color:#dc2626;border-color:#fecaca;">
+            <i class="fas fa-times"></i>
+        </button>
+    `;
+    const descInput = row.querySelector('.add-inv-desc');
+    const hsnInput = row.querySelector('.add-inv-hsn');
+    descInput?.addEventListener('blur', () => {
+        if (hsnInput && !hsnInput.value.trim() && typeof resolveHsnSac === 'function') {
+            hsnInput.value = resolveHsnSac(descInput.value, '') || '';
+        }
+    });
+    row.querySelector('.add-inv-amount')?.addEventListener('input', updateAdditionalInvoiceInrHint);
+    row.querySelector('[data-remove-charge]')?.addEventListener('click', () => {
+        const wrapEl = document.getElementById('add_inv_charge_rows');
+        if (wrapEl && wrapEl.querySelectorAll('.add-inv-charge-row').length <= 1) return;
+        row.remove();
+        syncAdditionalInvoiceChargeRowButtons();
+        updateAdditionalInvoiceInrHint();
+    });
+    wrap.appendChild(row);
+    syncAdditionalInvoiceChargeRowButtons();
+    updateAdditionalInvoiceInrHint();
+}
+
+function resetAdditionalInvoiceChargeRows(presets) {
+    const wrap = document.getElementById('add_inv_charge_rows');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    const rows = (presets && presets.length) ? presets : [{}];
+    rows.forEach((p) => addAdditionalInvoiceChargeRow(p));
+}
+
+function collectAdditionalInvoiceCharges() {
+    const wrap = document.getElementById('add_inv_charge_rows');
+    const rows = wrap ? Array.from(wrap.querySelectorAll('.add-inv-charge-row')) : [];
+    return rows.map((row) => ({
+        charge_details: (row.querySelector('.add-inv-desc')?.value || '').trim(),
+        hsn_sac: (row.querySelector('.add-inv-hsn')?.value || '').trim(),
+        amount: row.querySelector('.add-inv-amount')?.value,
+    }));
+}
+
+function updateAdditionalInvoiceInrHint() {
+    const hint = document.getElementById('add_inv_inr_hint');
+    if (!hint) return;
+    const curr = (document.getElementById('add_inv_currency')?.value || 'INR').toUpperCase();
+    let roe = parseFloat(document.getElementById('add_inv_roe')?.value);
+    if (curr !== 'INR' && (!Number.isFinite(roe) || roe <= 0 || roe === 1)) {
+        const quoteRoe = additionalInvoiceQuoteRoe();
+        if (quoteRoe) roe = quoteRoe;
+    }
+    const charges = collectAdditionalInvoiceCharges();
+    let totalFx = 0;
+    charges.forEach((c) => {
+        const amt = parseFloat(c.amount);
+        if (Number.isFinite(amt) && amt > 0) totalFx += amt;
+    });
+    if (!(totalFx > 0)) {
+        hint.textContent = '';
+        return;
+    }
+    if (curr === 'INR') {
+        hint.textContent = `₹${Math.round(totalFx).toLocaleString()}`;
+        return;
+    }
+    if (!Number.isFinite(roe) || roe <= 0) {
+        hint.textContent = `${curr} ${totalFx.toLocaleString(undefined, { maximumFractionDigits: 2 })} · enter ROE`;
+        return;
+    }
+    hint.textContent = `≈ ₹${Math.round(totalFx * roe).toLocaleString()}  (${curr} ${totalFx.toLocaleString(undefined, { maximumFractionDigits: 2 })} × ${roe})`;
+}
+
+window.addAdditionalInvoiceChargeRow = addAdditionalInvoiceChargeRow;
+window.updateAdditionalInvoiceInrHint = updateAdditionalInvoiceInrHint;
+
 function clearAdditionalInvoiceEditMode() {
     editingAdditionalDocId = null;
     const saveBtn = document.querySelector('#details_additional_invoice .btn-primary');
@@ -284,24 +431,59 @@ function startEditAdditionalInvoice(doc) {
     if (!doc || !canEditAdditionalInvoiceDoc(doc.id)) return;
     editingAdditionalDocId = doc.id;
     const meta = doc.metadata_info || {};
-    document.getElementById('add_inv_charge_details').value = meta.charge_details || '';
-    document.getElementById('add_inv_hsn_sac').value = meta.hsn_sac || '';
-    document.getElementById('add_inv_amount').value = meta.amount != null ? meta.amount : '';
     const currSelect = document.getElementById('add_inv_currency');
     if (currSelect) currSelect.value = (meta.currency || 'INR').toUpperCase();
     onAdditionalInvoiceCurrencyChange();
     const roeInput = document.getElementById('add_inv_roe');
-    if (roeInput && meta.currency && meta.currency.toUpperCase() !== 'INR') {
-        roeInput.value = meta.roe != null ? meta.roe : '';
+    const savedRoe = parseFloat(meta.roe);
+    if (roeInput && (meta.currency || 'INR').toUpperCase() !== 'INR') {
+        if (Number.isFinite(savedRoe) && savedRoe > 1) {
+            roeInput.value = String(savedRoe);
+        }
     }
+    resetAdditionalInvoiceChargeRows(additionalInvoiceChargeLines(meta));
     const nameDiv = document.getElementById('additionalInvoiceFileName');
     if (nameDiv) nameDiv.textContent = doc.file_name || 'Keep existing file or upload a new one';
     showCancelledAdditionalInvoiceForm();
     const saveBtn = document.querySelector('#details_additional_invoice .btn-primary');
     if (saveBtn) saveBtn.textContent = 'Update';
+    updateAdditionalInvoiceInrHint();
 }
 
 window.startEditAdditionalInvoice = startEditAdditionalInvoice;
+
+async function deleteAdditionalInvoiceDoc(doc) {
+    if (!doc?.id) return;
+    const desc = additionalInvoiceChargeLines(doc.metadata_info || {})
+        .map((c) => c.charge_details)
+        .filter(Boolean)
+        .join(', ') || doc.file_name || 'this additional invoice';
+    if (!confirm(`Remove “${desc}”? Add its charges onto the other invoice first if you meant them to be one invoice.`)) {
+        return;
+    }
+    try {
+        const res = await fetch(`${CONFIG.API_URL}/api/tracking/additional-invoice/${doc.id}`, {
+            method: 'DELETE',
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showModal('Error', err.detail || 'Could not delete this additional invoice.', 'error');
+            return;
+        }
+        if (editingAdditionalDocId === doc.id) {
+            hideCancelledAdditionalInvoiceForm();
+        }
+        const listEl = document.getElementById('additionalInvoicesList');
+        if (listEl) listEl.innerHTML = '';
+        await fetchUploadedDocuments(currentEnquiryData.id);
+        showModal('Removed', 'Additional invoice deleted. Dashboard economics will refresh from the remaining charges.', 'success');
+    } catch (e) {
+        console.error(e);
+        showModal('Error', 'Could not delete this additional invoice.', 'error');
+    }
+}
+
+window.deleteAdditionalInvoiceDoc = deleteAdditionalInvoiceDoc;
 
 async function fetchUploadedDocuments(enquiryId) {
     try {
@@ -325,22 +507,36 @@ async function fetchUploadedDocuments(enquiryId) {
                     const listEl = document.getElementById('additionalInvoicesList');
                     if (listEl) {
                         let metaHtml = "";
-                        if (metadata.amount || metadata.charge_details) {
-                            const curr = (metadata.currency || 'INR').toUpperCase();
-                            const amt = parseFloat(metadata.amount || 0);
-                            const roe = parseFloat(metadata.roe != null ? metadata.roe : (curr === 'INR' ? 1 : 0));
-                            const amtLabel = curr === 'INR'
-                                ? `₹${amt.toLocaleString()}`
-                                : `${curr} ${amt.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-                            const roeLabel = Number.isFinite(roe) && roe > 0 ? roe.toFixed(2) : '—';
-                            metaHtml = `
+                        const chargeLines = additionalInvoiceChargeLines(metadata);
+                        if (chargeLines.length) {
+                            const curr = (metadata.currency || chargeLines[0].currency || 'INR').toUpperCase();
+                            let roe = parseFloat(metadata.roe != null ? metadata.roe : (chargeLines[0].roe != null ? chargeLines[0].roe : NaN));
+                            if (curr !== 'INR' && (!Number.isFinite(roe) || roe <= 0 || roe === 1)) {
+                                const quoteRoe = additionalInvoiceQuoteRoe();
+                                if (quoteRoe) roe = quoteRoe;
+                            }
+                            const roeLabel = curr === 'INR'
+                                ? '1.00'
+                                : (Number.isFinite(roe) && roe > 0 ? Number(roe).toFixed(2) : '—');
+                            const lineHtml = chargeLines.map((line) => {
+                                const amt = parseFloat(line.amount || 0);
+                                const lineCurr = (line.currency || curr).toUpperCase();
+                                const amtLabel = lineCurr === 'INR'
+                                    ? `₹${amt.toLocaleString()}`
+                                    : `${lineCurr} ${amt.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+                                let inrPart = '';
+                                if (lineCurr !== 'INR' && Number.isFinite(roe) && roe > 1 && amt > 0) {
+                                    inrPart = ` <span style="font-weight:500;color:#64748b;">≈ ₹${Math.round(amt * roe).toLocaleString()}</span>`;
+                                }
+                                return `
                                 <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #e2e8f0; display: grid; grid-template-columns: 2fr 1fr 0.8fr 1fr; gap: 8px; font-size: 10px; color: #64748b;">
-                                    <span><strong>Desc:</strong> ${metadata.charge_details || '-'}</span>
-                                    <span><strong>HSN:</strong> ${metadata.hsn_sac || '-'}</span>
+                                    <span><strong>Desc:</strong> ${line.charge_details || '-'}</span>
+                                    <span><strong>HSN:</strong> ${line.hsn_sac || '-'}</span>
                                     <span><strong>ROE:</strong> ${roeLabel}</span>
-                                    <span style="text-align: right; font-weight: 700; color: var(--navy-800);">${amtLabel}</span>
-                                </div>
-                            `;
+                                    <span style="text-align: right; font-weight: 700; color: var(--navy-800);">${amtLabel}${inrPart}</span>
+                                </div>`;
+                            }).join('');
+                            metaHtml = lineHtml;
                         }
 
                         const editable = canEditAdditionalInvoiceDoc(doc.id);
@@ -352,7 +548,8 @@ async function fetchUploadedDocuments(enquiryId) {
                                     <span style="flex: 1; font-weight: 600; font-size: 11px; min-width: 120px;">${doc.file_name}</span>
                                     <a href="${fileUrl}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-size: 11px; font-weight: 600; text-decoration: none;">View</a>
                                     ${editable
-                                        ? `<button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:11px;" data-edit-additional-id="${doc.id}">Edit</button>`
+                                        ? `<button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:11px;" data-edit-additional-id="${doc.id}">Edit</button>
+                                           <button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:11px;color:#dc2626;border-color:#fecaca;" data-delete-additional-id="${doc.id}">Delete</button>`
                                         : '<span style="font-size:10px;color:var(--text-tertiary);">IRN recorded</span>'}
                                 </div>
                                 ${metaHtml}
@@ -362,6 +559,10 @@ async function fetchUploadedDocuments(enquiryId) {
                         const editBtn = item.querySelector('[data-edit-additional-id]');
                         if (editBtn) {
                             editBtn.addEventListener('click', () => startEditAdditionalInvoice(doc));
+                        }
+                        const deleteBtn = item.querySelector('[data-delete-additional-id]');
+                        if (deleteBtn) {
+                            deleteBtn.addEventListener('click', () => deleteAdditionalInvoiceDoc(doc));
                         }
                         return; // Return for forEach callback (like continue)
                     }
@@ -1459,38 +1660,74 @@ function onAdditionalInvoiceCurrencyChange() {
     } else {
         roeInput.readOnly = false;
         roeInput.style.background = 'white';
-        if (!roeInput.value || parseFloat(roeInput.value) === 1) {
-            roeInput.value = '';
-            roeInput.placeholder = 'Enter ROE';
+        const current = parseFloat(roeInput.value);
+        if (!Number.isFinite(current) || current <= 0 || current === 1) {
+            const quoteRoe = additionalInvoiceQuoteRoe();
+            if (quoteRoe) {
+                roeInput.value = String(quoteRoe);
+                roeInput.placeholder = 'Ocean freight ROE';
+            } else {
+                roeInput.value = '';
+                roeInput.placeholder = 'Enter ROE';
+            }
         }
     }
+    updateAdditionalInvoiceInrHint();
 }
 
 async function saveAdditionalInvoiceDetails() {
-    const chargeDetails = document.getElementById('add_inv_charge_details')?.value;
-    const hsnSac = document.getElementById('add_inv_hsn_sac')?.value;
-    const amount = document.getElementById('add_inv_amount')?.value;
     const currency = (document.getElementById('add_inv_currency')?.value || 'INR').toUpperCase();
     const roeRaw = document.getElementById('add_inv_roe')?.value;
     const fileInput = document.getElementById('additionalInvoiceUpload');
+    const collected = collectAdditionalInvoiceCharges();
 
-    if (!chargeDetails || !hsnSac || !amount) {
-        alert("Please fill in Charge Details, HSN/SAC Code, and Amount");
+    const charges = [];
+    for (const row of collected) {
+        if (!row.charge_details && !row.hsn_sac && !row.amount) continue;
+        const amount = parseFloat(row.amount);
+        let hsn = row.hsn_sac;
+        if (!hsn && typeof resolveHsnSac === 'function') {
+            hsn = resolveHsnSac(row.charge_details, '') || '';
+        }
+        if (!row.charge_details || !hsn || !Number.isFinite(amount) || amount <= 0) {
+            alert('Each charge needs details, HSN/SAC, and an amount.');
+            return;
+        }
+        charges.push({
+            charge_details: row.charge_details,
+            hsn_sac: hsn,
+            amount,
+        });
+    }
+    if (!charges.length) {
+        alert('Add at least one charge (details, HSN/SAC, and amount).');
         return;
     }
 
-    const roe = currency === 'INR' ? 1 : parseFloat(roeRaw);
-    if (!Number.isFinite(roe) || roe <= 0) {
-        alert("Please enter a valid ROE (greater than 0) for non-INR currencies");
+    let roe = currency === 'INR' ? 1 : parseFloat(roeRaw);
+    if (currency !== 'INR' && (!Number.isFinite(roe) || roe <= 0 || roe === 1)) {
+        const quoteRoe = additionalInvoiceQuoteRoe();
+        if (quoteRoe) roe = quoteRoe;
+    }
+    if (!Number.isFinite(roe) || roe <= 0 || (currency !== 'INR' && roe === 1)) {
+        alert('Enter a valid ROE (ocean freight rate) for non-INR currencies. 1.00 is not used for USD.');
         return;
     }
 
+    const totalAmount = charges.reduce((sum, c) => sum + Number(c.amount), 0);
     const metadataObj = {
-        charge_details: chargeDetails,
-        hsn_sac: hsnSac,
-        amount: amount,
-        currency: currency,
-        roe: roe,
+        charge_details: charges.map((c) => c.charge_details).join(', '),
+        hsn_sac: charges[0].hsn_sac,
+        amount: charges.length === 1 ? charges[0].amount : totalAmount,
+        currency,
+        roe,
+        charges: charges.map((c) => ({
+            charge_details: c.charge_details,
+            hsn_sac: c.hsn_sac,
+            amount: c.amount,
+            currency,
+            roe,
+        })),
     };
 
     const isEdit = editingAdditionalDocId != null;
@@ -1539,9 +1776,6 @@ async function saveAdditionalInvoiceDetails() {
             if (nameDiv) nameDiv.innerText = 'No file chosen';
 
             fileInput.value = '';
-            document.getElementById('add_inv_charge_details').value = '';
-            document.getElementById('add_inv_hsn_sac').value = '';
-            document.getElementById('add_inv_amount').value = '';
             const currSelect = document.getElementById('add_inv_currency');
             if (currSelect) currSelect.value = 'INR';
             const roeInput = document.getElementById('add_inv_roe');
@@ -1550,6 +1784,8 @@ async function saveAdditionalInvoiceDetails() {
                 roeInput.readOnly = true;
                 roeInput.style.background = '#f1f5f9';
             }
+            resetAdditionalInvoiceChargeRows();
+            updateAdditionalInvoiceInrHint();
 
             // Refresh documents list
             document.getElementById('additionalInvoicesList').innerHTML = '';
@@ -1711,6 +1947,11 @@ function updateBookingCancelledPanel(status) {
 function showCancelledAdditionalInvoiceForm() {
     const details = document.getElementById('details_additional_invoice');
     if (details) details.style.display = 'block';
+    const wrap = document.getElementById('add_inv_charge_rows');
+    if (wrap && !wrap.querySelector('.add-inv-charge-row')) {
+        resetAdditionalInvoiceChargeRows();
+    }
+    onAdditionalInvoiceCurrencyChange();
 }
 
 function hideCancelledAdditionalInvoiceForm() {

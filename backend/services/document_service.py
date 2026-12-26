@@ -108,6 +108,52 @@ def update_additional_invoice_document(
     return doc
 
 
+def delete_additional_invoice_document(db: Session, doc_id: int) -> int:
+    """Remove an additional-invoice upload when no tax IRN / Zoho invoice exists."""
+    from fastapi import HTTPException
+    from backend.models.invoice import Invoice
+
+    doc = db.query(ShipmentDocument).filter(ShipmentDocument.id == doc_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if (doc.document_type or "") != "additionalInvoice":
+        raise HTTPException(status_code=400, detail="Not an additional invoice document")
+
+    enquiry_id = doc.enquiry_id
+    invoices = (
+        db.query(Invoice)
+        .filter(Invoice.additional_doc_id == doc_id, Invoice.item_type == "additional")
+        .all()
+    )
+    for inv in invoices:
+        if (inv.irn or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete this charge — a tax invoice IRN is already recorded.",
+            )
+        if (inv.zoho_books_invoice_id or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete this charge — it is already booked in Zoho.",
+            )
+
+    for inv in invoices:
+        db.delete(inv)
+
+    if doc.file_path:
+        disk_path = os.path.join(UPLOAD_DIR, doc.file_path)
+        if os.path.isfile(disk_path):
+            try:
+                os.remove(disk_path)
+            except OSError:
+                logger.warning("Could not remove additional invoice file: %s", disk_path)
+
+    db.delete(doc)
+    db.commit()
+    logger.info("Deleted additional invoice document id=%s enquiry_id=%s", doc_id, enquiry_id)
+    return enquiry_id
+
+
 def get_documents_by_enquiry(db: Session, enquiry_id: int) -> List[ShipmentDocument]:
     """Get all documents associated with an enquiry"""
     return db.query(ShipmentDocument).filter(ShipmentDocument.enquiry_id == enquiry_id).all()

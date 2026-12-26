@@ -183,12 +183,52 @@ def vendor_exchange_rate_from_quote_charges(containers, currency: str) -> Option
     return ocean or fallback
 
 
-def _positive_roe(raw) -> Optional[float]:
+def _positive_roe(raw, currency: Optional[str] = "INR") -> Optional[float]:
     try:
         value = float(raw)
     except (TypeError, ValueError):
         return None
-    return value if value > 0 else None
+    if value <= 0:
+        return None
+    # Form default / placeholder — not a real USD/EUR/… rate.
+    if (currency or "INR").upper() != "INR" and abs(value - 1.0) < 1e-9:
+        return None
+    return value
+
+
+def iter_additional_invoice_charges(metadata: Optional[dict]) -> List[dict]:
+    """
+    Charge lines on one additional-invoice document.
+    Prefers metadata['charges']; falls back to the legacy single-charge fields.
+    """
+    meta = metadata or {}
+    raw_lines = meta.get("charges")
+    lines: List[dict] = []
+    if isinstance(raw_lines, list) and raw_lines:
+        for row in raw_lines:
+            if not isinstance(row, dict):
+                continue
+            lines.append(
+                {
+                    "charge_details": (row.get("charge_details") or meta.get("charge_details") or "").strip()
+                    or "Additional Charge",
+                    "hsn_sac": row.get("hsn_sac") or meta.get("hsn_sac"),
+                    "amount": row.get("amount", meta.get("amount")),
+                    "currency": (row.get("currency") or meta.get("currency") or "INR"),
+                    "roe": row.get("roe", meta.get("roe", meta.get("exchange_rate"))),
+                }
+            )
+    elif meta.get("amount") not in (None, "") or (meta.get("charge_details") or "").strip():
+        lines.append(
+            {
+                "charge_details": (meta.get("charge_details") or "").strip() or "Additional Charge",
+                "hsn_sac": meta.get("hsn_sac"),
+                "amount": meta.get("amount"),
+                "currency": meta.get("currency") or "INR",
+                "roe": meta.get("roe", meta.get("exchange_rate")),
+            }
+        )
+    return lines
 
 
 def _additional_amount_to_inr(amount: float, currency: str, containers, exchange_rate) -> Optional[float]:
@@ -206,26 +246,20 @@ def _additional_amount_to_inr(amount: float, currency: str, containers, exchange
         return None
 
 
-def additional_line_item_from_doc(doc, containers) -> Optional[AdditionalLineItem]:
-    """Convert one additional-invoice document to INR, or None if it has no amount.
-
-    Cost uses final-quote vendor_exchange_rate; revenue uses the ROE saved
-    on the additional invoice. Each falls back to the other if missing.
-    """
-    metadata = getattr(doc, "metadata_info", None) or {}
+def _additional_line_from_charge(doc, charge: dict, containers) -> Optional[AdditionalLineItem]:
     try:
-        amount = float(metadata.get("amount", 0) or 0)
+        amount = float(charge.get("amount", 0) or 0)
     except (TypeError, ValueError):
         return None
     if amount <= 0:
         return None
 
-    curr = (metadata.get("currency") or "INR").upper()
+    curr = (charge.get("currency") or "INR").upper()
     quote_roe = vendor_exchange_rate_from_quote_charges(containers, curr)
-    invoice_roe = _positive_roe(metadata.get("roe", metadata.get("exchange_rate")))
+    invoice_roe = _positive_roe(charge.get("roe"), curr)
     cost_roe = quote_roe if quote_roe is not None else invoice_roe
     revenue_roe = invoice_roe if invoice_roe is not None else quote_roe
-    description = (metadata.get("charge_details") or "").strip() or "Additional Charge"
+    description = (charge.get("charge_details") or "").strip() or "Additional Charge"
 
     cost_inr = _additional_amount_to_inr(amount, curr, containers, cost_roe)
     revenue_inr = _additional_amount_to_inr(amount, curr, containers, revenue_roe)
@@ -252,15 +286,29 @@ def additional_line_item_from_doc(doc, containers) -> Optional[AdditionalLineIte
     )
 
 
+def additional_line_items_from_doc(doc, containers) -> List[AdditionalLineItem]:
+    """All charge lines on one additional-invoice document, converted to INR."""
+    items: List[AdditionalLineItem] = []
+    for charge in iter_additional_invoice_charges(getattr(doc, "metadata_info", None)):
+        item = _additional_line_from_charge(doc, charge, containers)
+        if item is not None:
+            items.append(item)
+    return items
+
+
+def additional_line_item_from_doc(doc, containers) -> Optional[AdditionalLineItem]:
+    """First charge on the document (legacy single-line callers)."""
+    items = additional_line_items_from_doc(doc, containers)
+    return items[0] if items else None
+
+
 def list_additional_line_items(
     docs: Iterable,
     containers,
 ) -> List[AdditionalLineItem]:
     items: List[AdditionalLineItem] = []
     for doc in docs or []:
-        item = additional_line_item_from_doc(doc, containers)
-        if item is not None:
-            items.append(item)
+        items.extend(additional_line_items_from_doc(doc, containers))
     return items
 
 

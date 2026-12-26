@@ -331,17 +331,7 @@
                                             <span id="additionalInvoiceFileName" style="font-size: 12px; color: var(--text-secondary);">No file chosen</span>
                                             <span id="date_additional_invoice" style="display:none;"></span>
                                         </div>
-                                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px;">
-                                            <div class="form-group" style="margin-bottom: 0;">
-                                                <label style="font-size: 11px; color: #64748b; margin-bottom: 4px; display: block;">Charge details</label>
-                                                <input type="text" id="add_inv_charge_details" class="form-control"
-                                                    placeholder="e.g. Cancellation fee" style="padding: 6px 10px; font-size: 12px;">
-                                            </div>
-                                            <div class="form-group" style="margin-bottom: 0;">
-                                                <label style="font-size: 11px; color: #64748b; margin-bottom: 4px; display: block;">HSN/SAC</label>
-                                                <input type="text" id="add_inv_hsn_sac" class="form-control" placeholder="996511"
-                                                    style="padding: 6px 10px; font-size: 12px;">
-                                            </div>
+                                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 12px;">
                                             <div class="form-group" style="margin-bottom: 0;">
                                                 <label style="font-size: 11px; color: #64748b; margin-bottom: 4px; display: block;">Currency</label>
                                                 <select id="add_inv_currency" class="form-control" onchange="onAdditionalInvoiceCurrencyChange()"
@@ -356,14 +346,22 @@
                                             <div class="form-group" style="margin-bottom: 0;">
                                                 <label style="font-size: 11px; color: #64748b; margin-bottom: 4px; display: block;">ROE</label>
                                                 <input type="number" id="add_inv_roe" class="form-control" placeholder="1.00" value="1"
-                                                    step="0.01" min="0" readonly style="padding: 6px 10px; font-size: 12px; background: #f1f5f9;">
+                                                    step="0.0001" min="0" readonly
+                                                    oninput="updateAdditionalInvoiceInrHint()"
+                                                    style="padding: 6px 10px; font-size: 12px; background: #f1f5f9;">
                                             </div>
-                                            <div class="form-group" style="margin-bottom: 0;">
-                                                <label style="font-size: 11px; color: #64748b; margin-bottom: 4px; display: block;">Amount</label>
-                                                <input type="number" id="add_inv_amount" class="form-control" placeholder="Amount"
-                                                    step="0.01" style="padding: 6px 10px; font-size: 12px;">
+                                            <div class="form-group" style="margin-bottom: 0; display: flex; align-items: flex-end;">
+                                                <span id="add_inv_inr_hint" style="font-size: 12px; font-weight: 700; color: var(--navy-800); padding-bottom: 8px;"></span>
                                             </div>
                                         </div>
+                                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                            <span style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.04em;">Charges</span>
+                                            <button type="button" class="btn btn-outline" onclick="addAdditionalInvoiceChargeRow()"
+                                                style="padding: 4px 10px; font-size: 11px;">
+                                                <i class="fas fa-plus"></i> Add charge
+                                            </button>
+                                        </div>
+                                        <div id="add_inv_charge_rows" style="display: flex; flex-direction: column; gap: 8px;"></div>
                                         <div style="margin-top: 12px; display: flex; justify-content: flex-end; gap: 8px;">
                                             <button type="button" class="btn btn-secondary" onclick="hideCancelledAdditionalInvoiceForm()"
                                                 style="padding: 6px 14px; font-size: 12px;">Cancel</button>
