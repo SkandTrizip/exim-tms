@@ -336,6 +336,33 @@ def _client_gst_applicable_for_enquiry(db: Session, enquiry_id: int) -> bool:
     return True if master is None else (master.gst_applicable is not False)
 
 
+def _invoice_line_calc_fields(
+    *,
+    usd_line_invoice: bool,
+    line_currency: str,
+    fx_amount: float,
+    roe: Optional[float],
+    taxable_amt: float,
+) -> dict:
+    """USD × ROE = INR so users can see how taxable amount was derived."""
+    curr = (line_currency or "INR").upper()
+    fx = round(float(fx_amount or 0), 2)
+    taxable = round(float(taxable_amt or 0), 2)
+    try:
+        roe_val = float(roe) if roe is not None else None
+    except (TypeError, ValueError):
+        roe_val = None
+    calc_label = None
+    if not usd_line_invoice and curr != "INR" and fx > 0 and roe_val and roe_val > 0:
+        calc_label = f"{curr} {fx:,.2f} × {roe_val:.2f} = ₹{taxable:,.2f}"
+    return {
+        "fx_currency": curr,
+        "fx_amount": fx,
+        "roe": round(roe_val, 4) if roe_val and roe_val > 0 else None,
+        "calc_label": calc_label,
+    }
+
+
 def _zoho_preview_rate_currency(
     *,
     usd_line_invoice: bool,
@@ -438,12 +465,16 @@ def build_zoho_booking_preview(
                 )
                 try:
                     if usd_line_invoice:
-                        _, _, taxable_amt = invoice_quote_service.taxable_usd_for_invoice_charge(
-                            charge, vendor_rate, recorded_usd_roe or 0.0
+                        curr_amt, roe_display, taxable_amt = (
+                            invoice_quote_service.taxable_usd_for_invoice_charge(
+                                charge, vendor_rate, recorded_usd_roe or 0.0
+                            )
                         )
                     else:
-                        _, _, taxable_amt = invoice_quote_service.taxable_inr_for_invoice_charge(
-                            charge, vendor_rate
+                        curr_amt, roe_display, taxable_amt = (
+                            invoice_quote_service.taxable_inr_for_invoice_charge(
+                                charge, vendor_rate
+                            )
                         )
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -475,6 +506,13 @@ def build_zoho_booking_preview(
                         "igst_percent": gst_pct if gst_applicable else 0,
                         "igst_amount": round(igst_amt, 2),
                         "amount": round(line_total, 2),
+                        **_invoice_line_calc_fields(
+                            usd_line_invoice=usd_line_invoice,
+                            line_currency=line_curr,
+                            fx_amount=curr_amt,
+                            roe=roe_display,
+                            taxable_amt=taxable_amt,
+                        ),
                     }
                 )
 
@@ -509,12 +547,16 @@ def build_zoho_booking_preview(
                 meta_roe = charge.get("roe")
                 try:
                     if usd_line_invoice:
-                        _, _, taxable_amt = invoice_quote_service.taxable_usd_for_additional_amount(
-                            curr_amt, recorded_usd_roe or 0.0
+                        curr_amt, roe_display, taxable_amt = (
+                            invoice_quote_service.taxable_usd_for_additional_amount(
+                                curr_amt, recorded_usd_roe or 0.0
+                            )
                         )
                     else:
-                        _, _, taxable_amt = invoice_quote_service.taxable_inr_for_additional_amount(
-                            curr_amt, curr, containers or [], exchange_rate=meta_roe
+                        curr_amt, roe_display, taxable_amt = (
+                            invoice_quote_service.taxable_inr_for_additional_amount(
+                                curr_amt, curr, containers or [], exchange_rate=meta_roe
+                            )
                         )
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -546,6 +588,13 @@ def build_zoho_booking_preview(
                         "igst_percent": gst_pct if gst_applicable else 0,
                         "igst_amount": round(igst_amt, 2),
                         "amount": round(line_total, 2),
+                        **_invoice_line_calc_fields(
+                            usd_line_invoice=usd_line_invoice,
+                            line_currency=curr,
+                            fx_amount=curr_amt,
+                            roe=roe_display,
+                            taxable_amt=taxable_amt,
+                        ),
                     }
                 )
 

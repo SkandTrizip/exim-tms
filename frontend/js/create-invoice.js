@@ -580,9 +580,14 @@ function renderZohoBookingPreview(data) {
                 ? `${formatPreviewMoney(line.igst_amount, moneyCurr)} (${igstPct}%)`
                 : '—';
             const lineAmt = line.taxable_amount ?? line.amount;
+            const calc = (line.calc_label || '').trim();
+            const descCell = zohoItemDescriptionCell(line.item_description, line.charge_description)
+                + (calc
+                    ? `<div class="ci-zoho-item-sub">${escapeHtml(calc)}</div>`
+                    : '');
             return `<tr>
                 <td>${line.index}</td>
-                <td>${zohoItemDescriptionCell(line.item_description, line.charge_description)}</td>
+                <td>${descCell}</td>
                 <td>${escapeHtml(line.hsn_sac || '—')}</td>
                 <td>${escapeHtml(line.qty_label || String(line.quantity ?? ''))}</td>
                 <td>${formatPreviewMoney(line.rate, moneyCurr)}</td>

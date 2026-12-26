@@ -450,7 +450,15 @@ function startEditAdditionalInvoice(doc) {
     updateAdditionalInvoiceInrHint();
 }
 
+function addChargeToExistingAdditionalInvoice(doc) {
+    startEditAdditionalInvoice(doc);
+    addAdditionalInvoiceChargeRow();
+    const lastDesc = document.querySelector('#add_inv_charge_rows .add-inv-charge-row:last-child .add-inv-desc');
+    lastDesc?.focus();
+}
+
 window.startEditAdditionalInvoice = startEditAdditionalInvoice;
+window.addChargeToExistingAdditionalInvoice = addChargeToExistingAdditionalInvoice;
 
 async function deleteAdditionalInvoiceDoc(doc) {
     if (!doc?.id) return;
@@ -524,16 +532,15 @@ async function fetchUploadedDocuments(enquiryId) {
                                 const amtLabel = lineCurr === 'INR'
                                     ? `₹${amt.toLocaleString()}`
                                     : `${lineCurr} ${amt.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-                                let inrPart = '';
+                                let calcLabel = amtLabel;
                                 if (lineCurr !== 'INR' && Number.isFinite(roe) && roe > 1 && amt > 0) {
-                                    inrPart = ` <span style="font-weight:500;color:#64748b;">≈ ₹${Math.round(amt * roe).toLocaleString()}</span>`;
+                                    calcLabel = `${lineCurr} ${amt.toLocaleString(undefined, { maximumFractionDigits: 2 })} × ${Number(roe).toFixed(2)} = ₹${Math.round(amt * roe).toLocaleString()}`;
                                 }
                                 return `
-                                <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #e2e8f0; display: grid; grid-template-columns: 2fr 1fr 0.8fr 1fr; gap: 8px; font-size: 10px; color: #64748b;">
+                                <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #e2e8f0; display: grid; grid-template-columns: 2fr 1fr 1.6fr; gap: 8px; font-size: 10px; color: #64748b;">
                                     <span><strong>Desc:</strong> ${line.charge_details || '-'}</span>
                                     <span><strong>HSN:</strong> ${line.hsn_sac || '-'}</span>
-                                    <span><strong>ROE:</strong> ${roeLabel}</span>
-                                    <span style="text-align: right; font-weight: 700; color: var(--navy-800);">${amtLabel}${inrPart}</span>
+                                    <span style="text-align: right; font-weight: 700; color: var(--navy-800);">${calcLabel}</span>
                                 </div>`;
                             }).join('');
                             metaHtml = lineHtml;
@@ -548,14 +555,19 @@ async function fetchUploadedDocuments(enquiryId) {
                                     <span style="flex: 1; font-weight: 600; font-size: 11px; min-width: 120px;">${doc.file_name}</span>
                                     <a href="${fileUrl}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-size: 11px; font-weight: 600; text-decoration: none;">View</a>
                                     ${editable
-                                        ? `<button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:11px;" data-edit-additional-id="${doc.id}">Edit</button>
-                                           <button type="button" class="btn btn-outline" style="padding:2px 8px;font-size:11px;color:#dc2626;border-color:#fecaca;" data-delete-additional-id="${doc.id}">Delete</button>`
+                                        ? `<button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;" data-add-charge-additional-id="${doc.id}"><i class="fas fa-plus"></i> Add charge</button>
+                                           <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;" data-edit-additional-id="${doc.id}">Edit</button>
+                                           <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;color:#dc2626;border-color:#fecaca;" data-delete-additional-id="${doc.id}">Delete</button>`
                                         : '<span style="font-size:10px;color:var(--text-tertiary);">IRN recorded</span>'}
                                 </div>
                                 ${metaHtml}
                             </div>
                         `;
                         listEl.appendChild(item);
+                        const addChargeBtn = item.querySelector('[data-add-charge-additional-id]');
+                        if (addChargeBtn) {
+                            addChargeBtn.addEventListener('click', () => addChargeToExistingAdditionalInvoice(doc));
+                        }
                         const editBtn = item.querySelector('[data-edit-additional-id]');
                         if (editBtn) {
                             editBtn.addEventListener('click', () => startEditAdditionalInvoice(doc));
