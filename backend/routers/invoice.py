@@ -353,14 +353,54 @@ def _invoice_line_calc_fields(
     except (TypeError, ValueError):
         roe_val = None
     calc_label = None
-    if not usd_line_invoice and curr != "INR" and fx > 0 and roe_val and roe_val > 0:
-        calc_label = f"{curr} {fx:,.2f} × {roe_val:.2f} = ₹{taxable:,.2f}"
+    if curr != "INR" and fx > 0 and roe_val and roe_val > 0:
+        inr_equiv = round(fx * roe_val, 2) if usd_line_invoice else taxable
+        calc_label = f"{curr} {fx:,.2f} × {roe_val:.2f} = ₹{inr_equiv:,.2f}"
     return {
         "fx_currency": curr,
         "fx_amount": fx,
         "roe": round(roe_val, 4) if roe_val and roe_val > 0 else None,
         "calc_label": calc_label,
     }
+
+
+def _load_additional_invoice_docs(
+    db: Session,
+    enquiry_id: int,
+    *,
+    item_type: str,
+    additional_doc_id: Optional[int],
+):
+    from backend.models.document import ShipmentDocument
+
+    it_norm = (item_type or "all").strip().lower()
+    if it_norm not in ("all", "additional"):
+        return []
+    docs = (
+        db.query(ShipmentDocument)
+        .filter(
+            ShipmentDocument.enquiry_id == enquiry_id,
+            ShipmentDocument.document_type == "additionalInvoice",
+        )
+        .all()
+    )
+    if it_norm == "additional" and additional_doc_id is not None:
+        return [d for d in docs if int(d.id) == int(additional_doc_id)]
+    if it_norm == "additional":
+        return []
+    return docs
+
+
+def _additional_docs_billing_currency(docs) -> Optional[str]:
+    """Single currency across additional-invoice charges, else None."""
+    found: list[str] = []
+    for doc in docs or []:
+        for charge in iter_additional_invoice_charges(getattr(doc, "metadata_info", None)):
+            found.append((charge.get("currency") or "INR").upper())
+    uniq = {c for c in found if c}
+    if len(uniq) == 1:
+        return uniq.pop()
+    return None
 
 
 def _zoho_preview_rate_currency(
@@ -411,9 +451,22 @@ def build_zoho_booking_preview(
     if not apply_line_currency_split:
         invoice_currency_bucket = None
     usd_line_invoice = invoice_currency_bucket == "usd"
+    additional_docs = _load_additional_invoice_docs(
+        db, enquiry_id, item_type=it_norm, additional_doc_id=additional_doc_id
+    )
+    add_billing_curr = (
+        _additional_docs_billing_currency(additional_docs)
+        if it_norm == "additional"
+        else None
+    )
+    bill_additional_in_fx = bool(
+        it_norm == "additional" and add_billing_curr and add_billing_curr != "INR"
+    )
+    if bill_additional_in_fx:
+        usd_line_invoice = add_billing_curr == "USD"
 
     recorded_usd_roe: Optional[float] = None
-    if usd_line_invoice:
+    if usd_line_invoice and not bill_additional_in_fx:
         if usd_roe is not None:
             try:
                 val = float(usd_roe)
@@ -432,7 +485,10 @@ def build_zoho_booking_preview(
             }
 
     gst_applicable = _client_gst_applicable_for_enquiry(db, enquiry_id)
-    currency_label = "USD" if usd_line_invoice else "INR"
+    if bill_additional_in_fx:
+        currency_label = add_billing_curr
+    else:
+        currency_label = "USD" if usd_line_invoice else "INR"
 
     lines: list = []
     sn = 0
@@ -517,19 +573,6 @@ def build_zoho_booking_preview(
                 )
 
     if it_norm in ("all", "additional"):
-        from backend.models.document import ShipmentDocument
-
-        additional_docs = db.query(ShipmentDocument).filter(
-            ShipmentDocument.enquiry_id == enquiry_id,
-            ShipmentDocument.document_type == "additionalInvoice",
-        ).all()
-        if it_norm == "additional" and additional_doc_id is not None:
-            additional_docs = [
-                d for d in additional_docs if int(d.id) == int(additional_doc_id)
-            ]
-        elif it_norm == "additional":
-            additional_docs = []
-
         for add_doc in additional_docs:
             for charge in iter_additional_invoice_charges(add_doc.metadata_info):
                 desc_val = charge.get("charge_details") or "Additional Charge"
@@ -547,9 +590,22 @@ def build_zoho_booking_preview(
                 meta_roe = charge.get("roe")
                 try:
                     if usd_line_invoice:
+                        note_roe = recorded_usd_roe
+                        if bill_additional_in_fx:
+                            try:
+                                _, note_roe, _ = (
+                                    invoice_quote_service.taxable_inr_for_additional_amount(
+                                        curr_amt,
+                                        curr,
+                                        containers or [],
+                                        exchange_rate=meta_roe,
+                                    )
+                                )
+                            except ValueError:
+                                note_roe = meta_roe or recorded_usd_roe
                         curr_amt, roe_display, taxable_amt = (
                             invoice_quote_service.taxable_usd_for_additional_amount(
-                                curr_amt, recorded_usd_roe or 0.0
+                                curr_amt, note_roe or 0.0
                             )
                         )
                     else:
@@ -792,11 +848,28 @@ def generate_invoice_pdf(
         invoice_currency_bucket = None
     # USD dual invoices use the same GST columns as INR; settle in USD (no ROE multiply).
     usd_line_invoice = invoice_currency_bucket == "usd"
-    amount_total_header = "Amt in USD" if usd_line_invoice else "Amt in INR"
+    it_norm = (item_type or "all").strip().lower()
+    additional_docs = _load_additional_invoice_docs(
+        db, enquiry_id, item_type=it_norm, additional_doc_id=additional_doc_id
+    )
+    add_billing_curr = (
+        _additional_docs_billing_currency(additional_docs)
+        if it_norm == "additional"
+        else None
+    )
+    bill_additional_in_fx = bool(
+        it_norm == "additional" and add_billing_curr and add_billing_curr != "INR"
+    )
+    if bill_additional_in_fx:
+        usd_line_invoice = add_billing_curr == "USD"
+    amount_total_header = (
+        f"Amt in {add_billing_curr}"
+        if bill_additional_in_fx
+        else ("Amt in USD" if usd_line_invoice else "Amt in INR")
+    )
 
     # Prefer the matching saved invoice (same item/currency) for IRN + recorded ROE.
     saved_inv_q = db.query(Invoice).filter(Invoice.enquiry_id == enquiry_id)
-    it_norm = (item_type or "all").strip().lower()
     if it_norm == "additional":
         saved_inv_q = saved_inv_q.filter(Invoice.item_type == "additional")
         if additional_doc_id is not None:
@@ -822,7 +895,7 @@ def generate_invoice_pdf(
 
     # USD ROE: query param (what user entered) → saved invoice ROE. Never live API.
     recorded_usd_roe: Optional[float] = None
-    if usd_line_invoice:
+    if usd_line_invoice and not bill_additional_in_fx:
         manual_roe: Optional[float] = None
         if usd_roe is not None:
             try:
@@ -1195,16 +1268,6 @@ def generate_invoice_pdf(
             
     # --- Add Additional Shipping Line Invoices (from tracking info metadata) ---
     if item_type in ["all", "additional"]:
-        from backend.models.document import ShipmentDocument
-        additional_docs = db.query(ShipmentDocument).filter(
-            ShipmentDocument.enquiry_id == enquiry_id,
-            ShipmentDocument.document_type == "additionalInvoice"
-        ).all()
-        if item_type == "additional" and additional_doc_id is not None:
-            additional_docs = [
-                d for d in additional_docs if int(d.id) == int(additional_doc_id)
-            ]
-
         for add_doc in additional_docs:
           for charge in iter_additional_invoice_charges(add_doc.metadata_info):
             desc_val = charge.get("charge_details") or "Additional Charge"
@@ -1226,9 +1289,19 @@ def generate_invoice_pdf(
             meta_roe = charge.get("roe")
             try:
                 if usd_line_invoice:
+                    note_roe = recorded_usd_roe
+                    if bill_additional_in_fx:
+                        try:
+                            _, note_roe, _ = (
+                                invoice_quote_service.taxable_inr_for_additional_amount(
+                                    curr_amt, curr, containers, exchange_rate=meta_roe
+                                )
+                            )
+                        except ValueError:
+                            note_roe = meta_roe or recorded_usd_roe
                     curr_amt, roe_display, taxable_amt = (
                         invoice_quote_service.taxable_usd_for_additional_amount(
-                            curr_amt, recorded_usd_roe or 0.0
+                            curr_amt, note_roe or 0.0
                         )
                     )
                 else:
