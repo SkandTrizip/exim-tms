@@ -32,9 +32,14 @@ function fileAuthHeaders() {
 
 const CLIENT_DOC_MAX_BYTES = 10 * 1024 * 1024;
 const CLIENT_DOC_FIELDS = {
-    m_gst_doc: { boxId: 'gstDocBox', nameId: 'gstDocName', field: 'gst_doc', pathKey: 'gst_doc_path', existingId: 'gstDocExisting', label: 'GST' },
-    m_pan_doc: { boxId: 'panDocBox', nameId: 'panDocName', field: 'pan_doc', pathKey: 'pan_doc_path', existingId: 'panDocExisting', label: 'PAN' },
-    m_iec_doc: { boxId: 'iecDocBox', nameId: 'iecDocName', field: 'iec_doc', pathKey: 'iec_doc_path', existingId: 'iecDocExisting', label: 'IEC' },
+    m_gst_doc: { kind: 'gst', boxId: 'gstDocBox', nameId: 'gstDocName', field: 'gst_doc', pathKey: 'gst_doc_path', viewBtnId: 'gstDocViewBtn', label: 'GST' },
+    m_pan_doc: { kind: 'pan', boxId: 'panDocBox', nameId: 'panDocName', field: 'pan_doc', pathKey: 'pan_doc_path', viewBtnId: 'panDocViewBtn', label: 'PAN' },
+    m_iec_doc: { kind: 'iec', boxId: 'iecDocBox', nameId: 'iecDocName', field: 'iec_doc', pathKey: 'iec_doc_path', viewBtnId: 'iecDocViewBtn', label: 'IEC' },
+};
+const clientDocViewState = {
+    gst: { path: '', blobUrl: '', label: 'GST' },
+    pan: { path: '', blobUrl: '', label: 'PAN' },
+    iec: { path: '', blobUrl: '', label: 'IEC' },
 };
 
 function handleClientDocSelect(input, boxId, nameId) {
@@ -64,6 +69,7 @@ function handleClientDocSelect(input, boxId, nameId) {
     }
     box?.classList.add('has-file');
     if (name) name.textContent = file.name;
+    if (meta.kind) setClientDocView(meta.kind, { file, label: meta.label });
 
     // Existing clients (pending or approved) can attach KYC without waiting for Save.
     if (editingMasterId && meta.field) {
@@ -75,21 +81,66 @@ window.handleClientDocSelect = handleClientDocSelect;
 function clientDocUrl(path) {
     if (!path) return '';
     if (/^https?:\/\//i.test(path)) return path;
-    return `${API}${path}`;
+    const origin = API || (typeof window !== 'undefined' ? window.location.origin : '');
+    return `${origin}${path}`;
 }
 
-function setExistingClientDoc(existingId, path, label) {
-    const el = document.getElementById(existingId);
-    if (!el) return;
-    const box = el.previousElementSibling;
-    const uploadLabel = box?.querySelector?.('.upload-label');
-    if (!path) {
-        el.innerHTML = '';
-        if (uploadLabel) uploadLabel.textContent = `Upload ${label}`;
+function clientDocViewUrl(kind) {
+    const st = clientDocViewState[kind];
+    if (!st) return '';
+    return st.blobUrl || clientDocUrl(st.path);
+}
+
+function setClientDocView(kind, { path, file, label } = {}) {
+    const st = clientDocViewState[kind];
+    if (!st) return;
+    if (label) st.label = label;
+    if (file) {
+        if (st.blobUrl) URL.revokeObjectURL(st.blobUrl);
+        st.blobUrl = URL.createObjectURL(file);
+    } else if (file === null && st.blobUrl) {
+        URL.revokeObjectURL(st.blobUrl);
+        st.blobUrl = '';
+    }
+    if (path !== undefined) st.path = path || '';
+
+    const btn = document.getElementById(`${kind}DocViewBtn`);
+    const box = document.getElementById(`${kind}DocBox`);
+    const uploadLabel = box?.querySelector('.upload-label');
+    const hasDoc = !!(st.blobUrl || st.path);
+    if (btn) btn.classList.toggle('is-visible', hasDoc);
+    if (uploadLabel) uploadLabel.textContent = hasDoc ? `Replace ${st.label}` : `Upload ${st.label}`;
+    if (hasDoc) box?.classList.add('has-file');
+}
+
+function viewClientDoc(kind) {
+    const url = clientDocViewUrl(kind);
+    const st = clientDocViewState[kind];
+    if (!url) {
+        showModal('warning', 'No document yet', `Upload a ${st?.label || 'document'} first, then you can view it.`);
         return;
     }
-    el.innerHTML = `<a href="${clientDocUrl(path)}" target="_blank" rel="noopener">View current ${label}</a>`;
-    if (uploadLabel) uploadLabel.textContent = `Replace ${label}`;
+    const overlay = document.getElementById('clientDocPreview');
+    const frame = document.getElementById('clientDocPreviewFrame');
+    const title = document.getElementById('clientDocPreviewTitle');
+    const openLink = document.getElementById('clientDocPreviewOpen');
+    if (title) title.textContent = `${st.label} document`;
+    if (openLink) openLink.href = url;
+    if (frame) frame.src = url;
+    if (overlay) overlay.classList.add('active');
+}
+window.viewClientDoc = viewClientDoc;
+
+function closeClientDocPreview() {
+    const overlay = document.getElementById('clientDocPreview');
+    const frame = document.getElementById('clientDocPreviewFrame');
+    if (frame) frame.src = 'about:blank';
+    overlay?.classList.remove('active');
+}
+window.closeClientDocPreview = closeClientDocPreview;
+
+function setExistingClientDoc(kind, path, label) {
+    setClientDocView(kind, { path, label });
 }
 
 function resetClientDocUploads() {
@@ -104,15 +155,9 @@ function resetClientDocUploads() {
         const el = document.getElementById(id);
         if (el) el.textContent = '';
     });
-    ['gstDocExisting', 'panDocExisting', 'iecDocExisting'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.innerHTML = '';
-    });
-    const defaultLabels = { gstDocBox: 'Upload GST', panDocBox: 'Upload PAN', iecDocBox: 'Upload IEC' };
-    Object.entries(defaultLabels).forEach(([boxId, text]) => {
-        const labelEl = document.querySelector(`#${boxId} .upload-label`);
-        if (labelEl) labelEl.textContent = text;
-    });
+    setClientDocView('gst', { path: '', file: null, label: 'GST' });
+    setClientDocView('pan', { path: '', file: null, label: 'PAN' });
+    setClientDocView('iec', { path: '', file: null, label: 'IEC' });
 }
 
 async function postClientMasterDocs(masterId, formData) {
@@ -136,13 +181,23 @@ async function uploadOneClientDoc(masterId, meta, file, input, box, name) {
     if (name) name.textContent = `Uploading ${file.name}…`;
     try {
         const saved = await postClientMasterDocs(masterId, formData);
-        setExistingClientDoc(meta.existingId, saved[meta.pathKey], meta.label);
+        setClientDocView(meta.kind, {
+            path: saved[meta.pathKey] || '',
+            label: meta.label,
+        });
         if (name) name.textContent = `${file.name} · uploaded`;
         if (input) input.value = '';
     } catch (err) {
         if (input) input.value = '';
-        box?.classList.remove('has-file');
-        if (name) name.textContent = '';
+        const previousPath = clientDocViewState[meta.kind]?.path;
+        if (previousPath) {
+            setClientDocView(meta.kind, { path: previousPath, label: meta.label });
+            if (name) name.textContent = '';
+        } else {
+            box?.classList.remove('has-file');
+            if (name) name.textContent = '';
+            setClientDocView(meta.kind, { path: '', file: null, label: meta.label });
+        }
         showModal('error', 'Upload failed', err.message || 'Could not upload this document. Try again.');
     } finally {
         box?.classList.remove('uploading');
@@ -161,9 +216,9 @@ async function uploadClientMasterDocs(masterId) {
     if (iecFile) formData.append('iec_doc', iecFile);
 
     const saved = await postClientMasterDocs(masterId, formData);
-    setExistingClientDoc('gstDocExisting', saved.gst_doc_path, 'GST');
-    setExistingClientDoc('panDocExisting', saved.pan_doc_path, 'PAN');
-    setExistingClientDoc('iecDocExisting', saved.iec_doc_path, 'IEC');
+    if (gstFile || saved.gst_doc_path) setExistingClientDoc('gst', saved.gst_doc_path, 'GST');
+    if (panFile || saved.pan_doc_path) setExistingClientDoc('pan', saved.pan_doc_path, 'PAN');
+    if (iecFile || saved.iec_doc_path) setExistingClientDoc('iec', saved.iec_doc_path, 'IEC');
     return { ok: true };
 }
 
@@ -846,9 +901,9 @@ async function editClient(id, viewOnly = false) {
 
         toggleCreditFields();
         resetClientDocUploads();
-        setExistingClientDoc('gstDocExisting', master.gst_doc_path, 'GST');
-        setExistingClientDoc('panDocExisting', master.pan_doc_path, 'PAN');
-        setExistingClientDoc('iecDocExisting', master.iec_doc_path, 'IEC');
+        setExistingClientDoc('gst', master.gst_doc_path, 'GST');
+        setExistingClientDoc('pan', master.pan_doc_path, 'PAN');
+        setExistingClientDoc('iec', master.iec_doc_path, 'IEC');
 
         const saveBtn = document.getElementById('saveMasterBtn');
         if (saveBtn) {

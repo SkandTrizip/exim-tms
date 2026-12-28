@@ -258,14 +258,77 @@
         }
 
         .upload-existing {
-            margin-top: 6px;
-            font-size: 12px;
+            margin-top: 8px;
         }
 
-        .upload-existing a {
-            color: var(--primary, #2563eb);
+        .upload-view-btn {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            min-height: 44px;
+            border: 1px solid var(--navy-200, #c5d0e0);
+            background: #fff;
+            color: var(--navy-700);
             font-weight: 600;
-            text-decoration: none;
+            font-size: 13px;
+            border-radius: var(--radius-lg);
+            cursor: pointer;
+        }
+
+        .upload-view-btn.is-visible {
+            display: inline-flex;
+        }
+
+        .upload-view-btn:hover,
+        .upload-view-btn:focus-visible {
+            border-color: var(--navy-500);
+            background: var(--gray-50);
+            outline: 2px solid var(--navy-500);
+            outline-offset: 2px;
+        }
+
+        #clientDocPreview {
+            z-index: 2700;
+        }
+
+        .client-doc-preview-box {
+            background: #fff;
+            width: min(920px, 96vw);
+            height: min(82vh, 860px);
+            border-radius: var(--radius-lg);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .client-doc-preview-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--border-light);
+        }
+
+        .client-doc-preview-header h3 {
+            margin: 0;
+            font-size: 1.05rem;
+            color: var(--navy-800);
+        }
+
+        .client-doc-preview-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .client-doc-preview-frame {
+            flex: 1;
+            width: 100%;
+            border: 0;
+            background: var(--gray-50);
         }
 
         /* Step navigation */
@@ -611,7 +674,12 @@
                                 <div class="upload-hint">PDF, JPG, PNG · max 10 MB</div>
                                 <div class="upload-filename" id="gstDocName"></div>
                             </div>
-                            <div class="upload-existing" id="gstDocExisting"></div>
+                            <div class="upload-existing" id="gstDocExisting">
+                                <button type="button" class="upload-view-btn" id="gstDocViewBtn"
+                                    onclick="viewClientDoc('gst')">
+                                    <i class="fas fa-eye"></i> View GST
+                                </button>
+                            </div>
                         </div>
                         <div class="form-group">
                             <label>PAN card</label>
@@ -623,7 +691,12 @@
                                 <div class="upload-hint">PDF, JPG, PNG · max 10 MB</div>
                                 <div class="upload-filename" id="panDocName"></div>
                             </div>
-                            <div class="upload-existing" id="panDocExisting"></div>
+                            <div class="upload-existing" id="panDocExisting">
+                                <button type="button" class="upload-view-btn" id="panDocViewBtn"
+                                    onclick="viewClientDoc('pan')">
+                                    <i class="fas fa-eye"></i> View PAN
+                                </button>
+                            </div>
                         </div>
                         <div class="form-group">
                             <label>IEC document</label>
@@ -635,7 +708,12 @@
                                 <div class="upload-hint">PDF, JPG, PNG · max 10 MB</div>
                                 <div class="upload-filename" id="iecDocName"></div>
                             </div>
-                            <div class="upload-existing" id="iecDocExisting"></div>
+                            <div class="upload-existing" id="iecDocExisting">
+                                <button type="button" class="upload-view-btn" id="iecDocViewBtn"
+                                    onclick="viewClientDoc('iec')">
+                                    <i class="fas fa-eye"></i> View IEC
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -906,6 +984,21 @@
 
         </div><!-- /container -->
     </main>
+
+    <div id="clientDocPreview" class="modal-overlay" onclick="if (event.target === this) closeClientDocPreview()">
+        <div class="client-doc-preview-box" role="dialog" aria-modal="true" aria-labelledby="clientDocPreviewTitle">
+            <div class="client-doc-preview-header">
+                <h3 id="clientDocPreviewTitle">Document</h3>
+                <div class="client-doc-preview-actions">
+                    <a class="btn btn-secondary" id="clientDocPreviewOpen" href="#" target="_blank" rel="noopener">
+                        Open in new tab
+                    </a>
+                    <button type="button" class="btn btn-primary" onclick="closeClientDocPreview()">Close</button>
+                </div>
+            </div>
+            <iframe id="clientDocPreviewFrame" class="client-doc-preview-frame" title="Document preview"></iframe>
+        </div>
+    </div>
 
     <!-- Simple modal -->
     <div id="customModal" class="modal-overlay">
