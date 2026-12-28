@@ -31,13 +31,13 @@ const ACTION_MODAL_COPY = {
     },
     'add-client': {
         title: 'Add Client',
-        subtitle: 'Create a new client origin and branch',
-        primary: 'Save Origin & Continue'
+        subtitle: 'Company details once. Add a branch only when GST or address is different.',
+        primary: 'Save Client'
     },
     'edit-client': {
-        title: 'Client Master',
-        subtitle: 'View or update client master details',
-        primary: 'Update Client Master'
+        title: 'Client',
+        subtitle: 'View or update company and location details',
+        primary: 'Update Client'
     },
     'add-shipping-line': {
         title: 'Add Shipping Line',
@@ -51,7 +51,7 @@ const ACTION_MODAL_COPY = {
     },
     'view-client': {
         title: 'View Client',
-        subtitle: 'Client master and origin details',
+        subtitle: 'Company and location details',
         primary: null
     },
     'view-shipping-line': {
@@ -651,7 +651,7 @@ window.openActionModal = async function openActionModal(mode, enquiryId, quoteSt
 
     if (mode === 'add-client') {
         bodyEl.className = 'action-modal-body action-modal-body-iframe';
-        bodyEl.innerHTML = renderIframeSection('/client-master?embedded=1&tab=1');
+        bodyEl.innerHTML = renderIframeSection('/client-master?embedded=1&tab=2');
         return;
     }
 
@@ -878,10 +878,10 @@ document.addEventListener('DOMContentLoaded', () => {
             let message = event.data.message || '';
 
             if (entity === 'client') {
-                title = isUpdate ? 'Client Master Updated' : 'Client Master Saved';
+                title = isUpdate ? 'Client updated' : 'Client saved';
                 message = message || (isUpdate
-                    ? `Client master ${name} was updated successfully.`
-                    : `Client master ${name} was created successfully.`);
+                    ? `Client ${name} was updated successfully.`
+                    : `Client ${name} was created successfully.`);
             } else if (entity === 'shipping') {
                 title = isUpdate ? 'Shipping Line Updated' : 'Shipping Line Saved';
                 message = message || (isUpdate

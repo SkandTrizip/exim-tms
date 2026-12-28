@@ -245,17 +245,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const embedded = params.get('embedded') === '1';
     const isViewMode = params.get('view') === '1';
 
-    document.getElementById('originForm').addEventListener('submit', handleOriginSubmit);
+    const originForm = document.getElementById('originForm');
+    if (originForm) originForm.addEventListener('submit', (e) => e.preventDefault());
     document.getElementById('masterForm').addEventListener('submit', handleMasterSubmit);
     document.getElementById('m_payment_terms').addEventListener('change', toggleCreditFields);
+    document.getElementById('o_unique_client_name')?.addEventListener('input', syncCompanyNameToLocation);
     toggleCreditFields();
+    toggleBranchMode();
 
     await loadOrigins();
 
     if (embedded) {
         document.documentElement.classList.add('embedded-mode');
         document.body.classList.add('embedded-mode', 'cm-embedded');
-        const tab = parseInt(params.get('tab') || '1', 10);
+        const tab = parseInt(params.get('tab') || '2', 10);
         const editId = params.get('id');
         if (editId) {
             setEmbeddedPanelVisible(2);
@@ -263,8 +266,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             await editClient(parseInt(editId, 10), isViewMode);
             notifyEmbeddedMasterStepChange(2);
         } else {
-            await switchTab(tab);
-            notifyEmbeddedMasterStepChange(tab);
+            await switchTab(tab === 1 ? 2 : tab);
+            notifyEmbeddedMasterStepChange(2);
         }
         initEmbeddedStepToggles();
     }
@@ -272,6 +275,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 function setEmbeddedPanelVisible(n) {
+    if (n === 1) n = 2;
     [1, 2, 3].forEach((i) => {
         const panel = document.getElementById(`panel${i}`);
         if (!panel) return;
@@ -314,33 +318,16 @@ function applyEmbeddedViewMode() {
 
 function notifyEmbeddedMasterStepChange(step) {
     if (!isEmbeddedMaster() || window.parent === window) return;
-    const panel2 = document.getElementById('panel2');
-    const onMasterStep = step === 2 || (panel2 && !panel2.hasAttribute('hidden'));
-    const label = onMasterStep
-        ? (editingMasterId ? 'Update Client Master' : 'Save Client Master')
-        : 'Save Origin & Continue';
+    const label = editingMasterId ? 'Update Client' : 'Save Client';
     window.parent.postMessage({ type: 'master-step-changed', step, label }, '*');
 }
 
 async function saveEmbeddedMaster() {
     if (!isEmbeddedMaster()) return;
-
-    // Prefer Client Master panel when editing an existing branch or when step 2 is active.
-    const panel2 = document.getElementById('panel2');
-    const onMasterStep = !!(
-        panel2
-        && !panel2.hasAttribute('hidden')
-        && (panel2.classList.contains('active') || editingMasterId)
-    );
-
     try {
-        if (onMasterStep) {
-            await handleMasterSubmit({ preventDefault() {} });
-        } else {
-            await handleOriginSubmit({ preventDefault() {} });
-        }
+        await handleMasterSubmit({ preventDefault() {} });
     } catch (err) {
-        notifyMasterSaveError(err.message || 'Could not save client master.');
+        notifyMasterSaveError(err.message || 'Could not save client.');
         throw err;
     }
 }
@@ -405,6 +392,7 @@ async function loadOriginFormForCurrentContext() {
 
 // ── Tab switching ─────────────────────────────────────────────────────────────
 async function switchTab(n) {
+    if (n === 1) n = 2;
     if (isEmbeddedMaster() && n === 3) return;
 
     [1, 2, 3].forEach(i => {
@@ -416,9 +404,13 @@ async function switchTab(n) {
         setEmbeddedPanelVisible(n);
         updateEmbeddedStepbar(n);
     } else {
-        [1, 2, 3].forEach(i => {
+        [1, 2, 3].forEach((i) => {
             const panel = document.getElementById(`panel${i}`);
-            if (panel) panel.classList.toggle('active', i === n);
+            if (!panel) return;
+            const isActive = i === n && i !== 1;
+            panel.classList.toggle('active', isActive);
+            if (isActive) panel.removeAttribute('hidden');
+            else panel.setAttribute('hidden', '');
         });
     }
 
@@ -429,12 +421,14 @@ async function switchTab(n) {
 
         if (n === 2) {
             await loadOrigins();
-            const originId = savedOriginId || parseInt(document.getElementById('masterOriginSelect')?.value, 10);
-            if (originId) {
-                savedOriginId = originId;
-                const select = document.getElementById('masterOriginSelect');
-                if (select) select.value = String(originId);
-                await onOriginSelect();
+            if (isBranchMode() || editingMasterId) {
+                const originId = savedOriginId || parseInt(document.getElementById('masterOriginSelect')?.value, 10);
+                if (originId) {
+                    savedOriginId = originId;
+                    const select = document.getElementById('masterOriginSelect');
+                    if (select) select.value = String(originId);
+                    await onOriginSelect();
+                }
             }
         }
 
@@ -462,7 +456,7 @@ async function loadOrigins() {
 
         const sel = document.getElementById('masterOriginSelect');
         const current = sel.value;
-        sel.innerHTML = '<option value="">— Select an existing Client Origin —</option>';
+        sel.innerHTML = '<option value="">— Select company —</option>';
         allOrigins.forEach(o => {
             const opt = document.createElement('option');
             opt.value = o.id;
@@ -541,7 +535,13 @@ async function onOriginSelect() {
         document.getElementById('previewCountry').textContent = origin.country || '—';
         preview.classList.add('visible');
 
-        // Pre-fill Sales/CS from origin
+        const groupEl = document.getElementById('o_group_client');
+        const nameEl = document.getElementById('o_unique_client_name');
+        const commodityEl = document.getElementById('o_commodity');
+        if (groupEl) groupEl.value = origin.group_client || '';
+        if (nameEl) nameEl.value = origin.unique_client_name || '';
+        if (commodityEl) commodityEl.value = origin.commodity || '';
+
         setIfEmpty('m_sales_branch', origin.sales_branch);
         setIfEmpty('m_sales_person', origin.sales_person);
         setIfEmpty('m_cs_name', origin.cs_name);
@@ -676,27 +676,89 @@ function formatClientApiDetail(detail) {
     return String(detail);
 }
 
-// ── Step 2 – Save Client Master ───────────────────────────────────────────────
+function isBranchMode() {
+    return !!document.getElementById('isBranchToggle')?.checked;
+}
+
+function syncCompanyNameToLocation() {
+    if (isBranchMode()) return;
+    const nameEl = document.getElementById('m_client_name');
+    const company = val('o_unique_client_name');
+    if (nameEl) nameEl.value = company;
+}
+
+function toggleBranchMode() {
+    const on = isBranchMode();
+    const wrap = document.getElementById('branchModeWrap');
+    if (wrap) wrap.hidden = !on;
+    const nameWrap = document.getElementById('branchNameWrap');
+    if (nameWrap) nameWrap.hidden = !on;
+    const label = document.getElementById('locationSectionLabel');
+    if (label) {
+        label.innerHTML = on
+            ? '<i class="fas fa-id-card"></i> Branch GST, address &amp; contacts'
+            : '<i class="fas fa-id-card"></i> Location &amp; billing';
+    }
+    const hint = document.getElementById('locationSectionHint');
+    if (hint) {
+        hint.textContent = on
+            ? 'GST, address, and contacts below are for this branch only.'
+            : 'GST, address, and contacts apply to this location.';
+    }
+    ['o_group_client', 'o_unique_client_name', 'o_commodity'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = on;
+    });
+    const originSelect = document.getElementById('masterOriginSelect');
+    if (originSelect) originSelect.required = on;
+    if (!on) {
+        syncCompanyNameToLocation();
+        if (!editingMasterId) savedOriginId = null;
+    } else {
+        loadOrigins();
+    }
+}
+window.toggleBranchMode = toggleBranchMode;
+
+function saveButtonLabel(updating) {
+    return updating
+        ? '<i class="fas fa-save"></i> Update Client'
+        : '<i class="fas fa-save"></i> Save Client';
+}
+
+// ── Unified company + location save ───────────────────────────────────────────
 async function handleMasterSubmit(e) {
     e.preventDefault();
 
-    if (!savedOriginId) {
-        const msg = 'Please select or create a Client Origin first.';
-        showModal('warning', 'Origin Required', msg);
+    const uniqueName = val('o_unique_client_name');
+    const groupClient = val('o_group_client');
+    const isBranch = isBranchMode();
+    const originId = parseInt(document.getElementById('masterOriginSelect')?.value, 10) || savedOriginId || null;
+
+    if (!uniqueName || !groupClient) {
+        const msg = 'Please fill in Group and Company name.';
+        showModal('warning', 'Missing Fields', msg);
+        throw new Error(msg);
+    }
+    if (isBranch && !originId) {
+        const msg = 'Select the existing company this branch belongs to.';
+        showModal('warning', 'Company required', msg);
         throw new Error(msg);
     }
 
+    syncCompanyNameToLocation();
     const clientCode = val('m_client_code');
-    const clientName = val('m_client_name');
+    const clientName = val('m_client_name') || uniqueName;
     const contactPerson = val('m_contact_person');
 
     if (!clientCode || !clientName || !contactPerson) {
-        const msg = 'Client Code, Branch Name, and Contact Person are required.';
+        const msg = isBranch
+            ? 'Client Code, branch name, and Contact Person are required.'
+            : 'Client Code and Contact Person are required.';
         showModal('warning', 'Missing Fields', msg);
         throw new Error(msg);
     }
 
-    // Prefer id from state, fall back to URL (drawer edit mode)
     const editIdFromUrl = parseInt(new URLSearchParams(window.location.search).get('id') || '', 10);
     const masterId = editingMasterId || (Number.isFinite(editIdFromUrl) ? editIdFromUrl : null);
     if (masterId && !editingMasterId) editingMasterId = masterId;
@@ -707,11 +769,10 @@ async function handleMasterSubmit(e) {
         btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> ${masterId ? 'Updating' : 'Saving'}…`;
     }
 
-    const payload = {
-        origin_id: savedOriginId,
+    const masterPayload = {
         client_code: clientCode,
         client_name: clientName,
-        gst_name: val('m_gst_name'),
+        gst_name: val('m_gst_name') || uniqueName,
         gst_no: val('m_gst_no'),
         pan_no: val('m_pan_no'),
         iec_code: val('m_iec_code'),
@@ -748,42 +809,50 @@ async function handleMasterSubmit(e) {
         created_by: val('m_created_by') || getUsername() || null,
     };
 
-    // Strip empty/null for create; keep explicit values on update
-    Object.keys(payload).forEach((k) => {
-        if (payload[k] === '' || payload[k] === null || payload[k] === undefined) delete payload[k];
+    Object.keys(masterPayload).forEach((k) => {
+        if (masterPayload[k] === '' || masterPayload[k] === null || masterPayload[k] === undefined) {
+            delete masterPayload[k];
+        }
     });
 
     const zohoClientCode = val('m_zoho_client_code').trim();
     const zohoContactId = val('m_zoho_customer_id').trim();
     if (masterId) {
-        payload.zoho_client_code = zohoClientCode || null;
-        payload.zoho_customer_id = zohoContactId || null;
+        masterPayload.zoho_client_code = zohoClientCode || null;
+        masterPayload.zoho_customer_id = zohoContactId || null;
     } else {
-        if (zohoClientCode) payload.zoho_client_code = zohoClientCode;
-        if (zohoContactId) payload.zoho_customer_id = zohoContactId;
+        if (zohoClientCode) masterPayload.zoho_client_code = zohoClientCode;
+        if (zohoContactId) masterPayload.zoho_customer_id = zohoContactId;
     }
 
-    try {
-        const url = masterId
-            ? `${API}/api/client/masters/${masterId}`
-            : `${API}/api/client/masters`;
-        const method = masterId ? 'PATCH' : 'POST';
+    const payload = {
+        origin_id: (isBranch || masterId) ? (originId || null) : null,
+        master_id: masterId || null,
+        is_branch: isBranch,
+        group_client: groupClient,
+        unique_client_name: uniqueName,
+        commodity: val('o_commodity') || null,
+        master: masterPayload,
+    };
 
-        const res = await fetch(url, {
-            method,
+    try {
+        const res = await fetch(`${API}/api/client/save-company`, {
+            method: 'POST',
             headers: authHeaders(),
             body: JSON.stringify(payload),
         });
 
         if (res.ok) {
             const savedItem = await res.json();
+            savedOriginId = savedItem.origin_id || originId;
+            editingMasterId = savedItem.id;
             let docsWarning = '';
             try {
                 await uploadClientMasterDocs(savedItem.id);
             } catch (docErr) {
                 docsWarning = `${docErr.message || 'KYC files were not uploaded.'} You can edit this client and upload them again.`;
             }
-            const successMessage = `Branch "${savedItem.client_name || clientName}" (Code: ${savedItem.client_code || clientCode}) has been ${masterId ? 'updated' : 'created'} successfully.`;
+            const successMessage = `"${savedItem.client_name || clientName}" (Code: ${savedItem.client_code || clientCode}) has been ${masterId ? 'updated' : 'saved'}.`;
             if (isEmbeddedMaster()) {
                 notifyMasterSaved('client', {
                     updated: !!masterId,
@@ -796,12 +865,16 @@ async function handleMasterSubmit(e) {
             const afterSave = () => {
                 if (masterId) {
                     resetMasterForm();
-                    editingMasterId = null;
-                    const saveBtn = document.getElementById('saveMasterBtn');
-                    if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Save Client Master';
                     switchTab(3);
-                } else if (confirm('Add another branch to the same Origin?')) {
+                } else if (confirm('Add another location for this company?')) {
+                    const keepOrigin = savedOriginId;
                     resetMasterForm();
+                    const toggle = document.getElementById('isBranchToggle');
+                    if (toggle) toggle.checked = true;
+                    toggleBranchMode();
+                    savedOriginId = keepOrigin;
+                    const select = document.getElementById('masterOriginSelect');
+                    if (select && keepOrigin) select.value = String(keepOrigin);
                     onOriginSelect();
                 } else {
                     window.location.href = '/';
@@ -810,20 +883,19 @@ async function handleMasterSubmit(e) {
             if (docsWarning) {
                 showModal('warning', 'Client saved, documents failed', docsWarning, afterSave);
             } else {
-                showModal('success', `Client Master ${masterId ? 'Updated' : 'Saved'}!`, successMessage, afterSave);
+                showModal('success', masterId ? 'Client updated' : 'Client saved', successMessage, afterSave);
             }
             return savedItem;
         }
 
         const err = await res.json().catch(() => ({}));
-        const msg = formatClientApiDetail(err.detail) || 'Could not save Client Master.';
+        const msg = formatClientApiDetail(err.detail) || 'Could not save client.';
         showModal('error', 'Save Failed', msg);
         throw new Error(msg);
     } catch (err) {
         if (err && !err._clientMasterHandled) {
-            const msg = err.message || 'Network error while saving Client Master.';
-            // Avoid double-toast when we already showed Save Failed above
-            if (!/Could not save|required|Origin Required|Missing Fields/i.test(msg)) {
+            const msg = err.message || 'Network error while saving client.';
+            if (!/Could not save|required|Missing Fields|Company required/i.test(msg)) {
                 showModal('error', 'Network Error', msg);
             }
             err._clientMasterHandled = true;
@@ -832,9 +904,7 @@ async function handleMasterSubmit(e) {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = (editingMasterId || masterId)
-                ? '<i class="fas fa-save"></i> Update Client Master'
-                : '<i class="fas fa-save"></i> Save Client Master';
+            btn.innerHTML = saveButtonLabel(!!(editingMasterId || masterId));
         }
     }
 }
@@ -866,9 +936,26 @@ async function editClient(id, viewOnly = false) {
 
         await loadOrigins();
 
+        let isBranch = false;
         if (savedOriginId) {
             const select = document.getElementById('masterOriginSelect');
             if (select) select.value = String(savedOriginId);
+            try {
+                const branchRes = await fetch(`${API}/api/client/masters/by-origin/${savedOriginId}`);
+                if (branchRes.ok) {
+                    const siblings = await branchRes.json();
+                    const oldestId = siblings.reduce(
+                        (min, row) => (row.id < min ? row.id : min),
+                        master.id
+                    );
+                    isBranch = siblings.length > 1 && master.id !== oldestId;
+                }
+            } catch (e) {
+                console.warn('Could not load sibling locations', e);
+            }
+            const toggle = document.getElementById('isBranchToggle');
+            if (toggle) toggle.checked = isBranch;
+            toggleBranchMode();
             await onOriginSelect();
             const origin = allOrigins.find((o) => o.id === savedOriginId);
             if (origin) populateOriginForm(origin);
@@ -906,9 +993,7 @@ async function editClient(id, viewOnly = false) {
         setExistingClientDoc('iec', master.iec_doc_path, 'IEC');
 
         const saveBtn = document.getElementById('saveMasterBtn');
-        if (saveBtn) {
-            saveBtn.innerHTML = '<i class="fas fa-save"></i> Update Client Master';
-        }
+        if (saveBtn) saveBtn.innerHTML = saveButtonLabel(true);
 
         setEmbeddedPanelVisible(2);
         updateEmbeddedStepbar(2);
@@ -956,7 +1041,12 @@ function setIfEmpty(id, value) {
 function resetMasterForm() {
     document.getElementById('masterForm').reset();
     editingMasterId = null;
-    document.getElementById('saveMasterBtn').innerHTML = '<i class="fas fa-save"></i> Save Client Master';
+    savedOriginId = null;
+    const toggle = document.getElementById('isBranchToggle');
+    if (toggle) toggle.checked = false;
+    toggleBranchMode();
+    const saveBtn = document.getElementById('saveMasterBtn');
+    if (saveBtn) saveBtn.innerHTML = saveButtonLabel(false);
     resetClientDocUploads();
     toggleCreditFields();
 }

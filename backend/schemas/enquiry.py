@@ -5,6 +5,7 @@ from datetime import date, datetime
 class EnquiryBase(BaseModel):
     enquiry_number: str
     client_name: str
+    client_master_id: Optional[int] = None
     shipment_type: str
     client_scope: Optional[str] = None
     enquiry_received_date: Optional[date] = None

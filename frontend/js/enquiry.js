@@ -77,40 +77,32 @@ async function populateInitialDropdowns() {
 
                 let label;
                 if (!isMultiBranch) {
-                    label = baseName;  // single branch – plain name
+                    label = baseName;
                 } else if (m.is_main) {
                     label = `${baseName}_Main`;
                 } else {
                     label = city ? `${baseName}_${city}` : `${baseName}_${m.client_name}`;
                 }
-                return { label, value: label };
+                return { label, value: label, masterId: m.id };
             });
 
-            // Deduplicate in case of identical labels
-            const seen = new Set();
-            const uniqueOptions = clientOptions.filter(opt => {
-                if (seen.has(opt.value)) return false;
-                seen.add(opt.value);
-                return true;
-            });
-
-            // Populate with { label, value } objects
             const select = document.getElementById('clientName');
             if (select) {
                 const placeholder = select.querySelector('option[value=""]');
                 select.innerHTML = '';
                 if (placeholder) select.appendChild(placeholder);
-                uniqueOptions.forEach(opt => {
+                clientOptions.forEach(opt => {
                     const el = document.createElement('option');
                     el.value = opt.value;
                     el.textContent = opt.label;
+                    if (opt.masterId) el.dataset.masterId = String(opt.masterId);
                     select.appendChild(el);
                 });
             }
 
             // Stash the full master list for future lookups (e.g., auto-fill)
             window._clientMasters = masters;
-            window._clientOptions = uniqueOptions;
+            window._clientOptions = clientOptions;
         } else {
             // Fallback to config if API fails
             populateDropdown(document.getElementById('clientName'), CONFIG.clients);
@@ -195,7 +187,15 @@ function populateEnquiryForm(data) {
 
     document.getElementById('enquiryNumber').value = data.enquiry_number || '';
     document.getElementById('shipmentType').value = data.shipment_type || '';
-    document.getElementById('clientName').value = data.client_name || '';
+    const clientSelect = document.getElementById('clientName');
+    if (clientSelect) {
+        const masterId = data.client_master_id != null ? String(data.client_master_id) : '';
+        const byMaster = masterId
+            ? [...clientSelect.options].find((opt) => opt.dataset.masterId === masterId)
+            : null;
+        if (byMaster) clientSelect.value = byMaster.value;
+        else clientSelect.value = data.client_name || '';
+    }
     document.getElementById('clientScope').value = data.client_scope || '';
     document.getElementById('enquiryRecDate').value = data.enquiry_received_date ? data.enquiry_received_date.split('T')[0] : '';
     document.getElementById('stuffingDate').value = data.stuffing_date ? data.stuffing_date.split('T')[0] : '';
@@ -674,6 +674,12 @@ async function saveEnquiry() {
     const enquiryData = {
         enquiry_number: document.getElementById('enquiryNumber').value,
         client_name: document.getElementById('clientName').value,
+        client_master_id: (() => {
+            const sel = document.getElementById('clientName');
+            const picked = sel?.options?.[sel.selectedIndex];
+            const id = parseInt(picked?.dataset?.masterId, 10);
+            return Number.isFinite(id) ? id : null;
+        })(),
         shipment_type: document.getElementById('shipmentType').value,
         client_scope: document.getElementById('clientScope').value,
         enquiry_received_date: document.getElementById('enquiryRecDate').value || null,

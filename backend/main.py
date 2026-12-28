@@ -45,6 +45,7 @@ _column_migrations = [
     ("enquiries", "hbl_document_snapshot", "TEXT"),
     ("enquiries", "hbl_document_saved_at", "TIMESTAMP"),
     ("enquiries", "air_cargo_details", "TEXT"),
+    ("enquiries", "client_master_id", "INTEGER"),
     ("shipment_statuses", "container_number", "VARCHAR"),
     ("shipment_statuses", "booking_cancelled_at", "TIMESTAMP"),
     ("shipment_statuses", "shipping_invoice_approved_at", "TIMESTAMP"),

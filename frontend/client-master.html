@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Add Client – ATLAS EXIM</title>
-    <meta name="description" content="Create a new client origin and branch in ATLAS EXIM">
+    <meta name="description" content="Add a client company and, when needed, a branch with its own GST and address">
     <link href="css/styles.css" rel="stylesheet">
     <link href="css/modal.css" rel="stylesheet">
     <link href="css/action-modal.css" rel="stylesheet">
@@ -85,6 +85,10 @@
         .wizard-panel {
             display: none;
             padding-top: 32px;
+        }
+
+        #panel1 {
+            display: none !important;
         }
 
         .wizard-panel.active {
@@ -398,6 +402,38 @@
             font-size: 11px;
             color: var(--gray-700);
         }
+
+        .branch-toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 44px;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--navy-800);
+            cursor: pointer;
+            padding: 8px 0;
+        }
+
+        .branch-toggle input {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+        }
+
+        .branch-toggle:focus-within {
+            outline: 2px solid var(--navy-500);
+            outline-offset: 4px;
+            border-radius: 6px;
+        }
+
+        #branchModeWrap {
+            margin: 4px 0 20px;
+            padding: 16px 18px;
+            border: 1px solid var(--navy-100, #d7e0ec);
+            border-radius: var(--radius-lg, 12px);
+            background: var(--gray-50, #f7f8fa);
+        }
     </style>
 </head>
 
@@ -424,34 +460,24 @@
             <div class="page-header">
                 <h1><i class="fas fa-user-plus"></i> Add Client</h1>
                 <div style="font-size:13px;color:var(--text-tertiary);">
-                    Create a new client group (Origin) and its first branch (Master)
+                    Company details once. Add a branch only when GST or address is different.
                 </div>
-            </div>
-
-            <!-- Embedded drawer step indicator (visible inside right-side panel) -->
-            <div class="embedded-drawer-steps" aria-label="Wizard steps" role="tablist">
-                <button type="button" class="embedded-step active" data-step="1" role="tab" aria-selected="true" onclick="switchEmbeddedStep(1)">Client Origin</button>
-                <button type="button" class="embedded-step" data-step="2" role="tab" aria-selected="false" onclick="switchEmbeddedStep(2)">Client Master</button>
             </div>
 
             <!-- Wizard tabs -->
             <div class="wizard-tabs">
-                <button class="wizard-tab active" id="tab1" onclick="switchTab(1)">
-                    <span class="tab-number">1</span> Client Origin
-                    <span style="font-size:11px;font-weight:400;color:inherit;opacity:0.7;">(Group / Head Office)</span>
-                </button>
-                <button class="wizard-tab" id="tab2" onclick="switchTab(2)">
-                    <span class="tab-number">2</span> Client Master
-                    <span style="font-size:11px;font-weight:400;color:inherit;opacity:0.7;">(Branch)</span>
+                <button class="wizard-tab active" id="tab2" onclick="switchTab(2)">
+                    <span class="tab-number">1</span> Client
+                    <span style="font-size:11px;font-weight:400;color:inherit;opacity:0.7;">(Company / location)</span>
                 </button>
                 <button class="wizard-tab" id="tab3" onclick="switchTab(3)">
                     <span class="tab-number"><i class="fas fa-list"></i></span> View Clients
-                    <span style="font-size:11px;font-weight:400;color:inherit;opacity:0.7;">(All Masters)</span>
+                    <span style="font-size:11px;font-weight:400;color:inherit;opacity:0.7;">(All locations)</span>
                 </button>
             </div>
 
-            <!-- ── STEP 1 : CLIENT ORIGIN ─────────────────────────────────── -->
-            <div class="wizard-panel active card embedded-panel" id="panel1" data-panel="1">
+            <!-- Legacy origin panel kept off-screen; company fields live on the unified form. -->
+            <div class="wizard-panel card embedded-panel" id="panel1" data-panel="1" hidden>
                 <h2 class="embedded-drawer-title">Client Origin</h2>
 
                 <p style="color:var(--text-secondary);font-size:14px;margin-bottom:8px;">
@@ -466,12 +492,12 @@
                     <div class="section-label"><i class="fas fa-building"></i> Company Details</div>
                     <div class="form-grid-3">
                         <div class="form-group">
-                            <label for="o_group_client">Group / Conglomerate <span class="required">*</span></label>
-                            <input type="text" id="o_group_client" placeholder="e.g. Tata Group" required>
+                            <label>Group / Conglomerate</label>
+                            <input type="text" placeholder="e.g. Tata Group" disabled>
                         </div>
                         <div class="form-group col-span-2">
-                            <label for="o_unique_client_name">Unique Client Name <span class="required">*</span></label>
-                            <input type="text" id="o_unique_client_name" placeholder="e.g. Tata Motors Ltd" required>
+                            <label>Unique Client Name</label>
+                            <input type="text" placeholder="e.g. Tata Motors Ltd" disabled>
                         </div>
                         <div class="form-group col-span-3">
                             <label for="o_office_address">Office Address</label>
@@ -494,12 +520,12 @@
                             <input type="text" id="o_gst_no" placeholder="27AAACR0000A1Z1">
                         </div>
                         <div class="form-group col-span-2">
-                            <label for="o_gst_address">GST Address</label>
-                            <input type="text" id="o_gst_address" placeholder="Registered GST address">
+                            <label>GST Address</label>
+                            <input type="text" placeholder="Registered GST address" disabled>
                         </div>
                         <div class="form-group">
-                            <label for="o_commodity">Primary Commodity</label>
-                            <input type="text" id="o_commodity" placeholder="e.g. Petrochemicals">
+                            <label>Primary Commodity</label>
+                            <input type="text" placeholder="e.g. Petrochemicals" disabled>
                         </div>
                     </div>
 
@@ -581,56 +607,67 @@
                 </form>
             </div>
 
-            <!-- ── STEP 2 : CLIENT MASTER ─────────────────────────────────── -->
-            <div class="wizard-panel card embedded-panel" id="panel2" data-panel="2" hidden>
-                <h2 class="embedded-drawer-title">Client Master</h2>
-
-                <!-- Origin link picker -->
-                <div class="origin-picker">
-                    <div class="form-group" style="flex:1 1 340px;margin:0;">
-                        <label for="masterOriginSelect">
-                            <i class="fas fa-link" style="color:var(--coral-500);"></i>
-                            Link to Client Origin <span class="required">*</span>
-                        </label>
-                        <select id="masterOriginSelect" onchange="onOriginSelect()">
-                            <option value="">— Select an existing Client Origin —</option>
-                        </select>
-                        <div class="origin-picker-note">Select the parent group / origin for this branch.</div>
-                    </div>
-                </div>
-
-                <!-- Origin preview chip -->
-                <div class="origin-preview" id="originPreview">
-                    <div><strong>Group</strong><span id="previewGroup">—</span></div>
-                    <div><strong>Origin Name</strong><span id="previewName">—</span></div>
-                    <div><strong>Location</strong><span id="previewLocation">—</span></div>
-                    <div><strong>Country</strong><span id="previewCountry">—</span></div>
-                </div>
-
-                <!-- Existing branches for this origin -->
-                <div id="existingBranchesWrap" style="display:none;margin-top:20px;">
-                    <div class="section-label"><i class="fas fa-code-branch"></i> Existing Branches under this Origin
-                    </div>
-                    <div class="branches-list" id="existingBranchesList"></div>
-                </div>
-
-                <p style="color:var(--text-secondary);font-size:14px;margin-top:8px;margin-bottom:0;">
-                    <i class="fas fa-info-circle" style="color:var(--info);"></i>
-                    The <strong>Client Master</strong> is a branch or billing entity of the origin above.
-                </p>
+            <!-- ── UNIFIED CLIENT FORM ─────────────────────────────────── -->
+            <div class="wizard-panel card embedded-panel active" id="panel2" data-panel="2">
+                <h2 class="embedded-drawer-title">Client</h2>
 
                 <form id="masterForm" novalidate>
+                    <div class="section-label"><i class="fas fa-building"></i> Company</div>
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label for="o_group_client">Group / Conglomerate <span class="required">*</span></label>
+                            <input type="text" id="o_group_client" placeholder="e.g. Tata Group" required>
+                        </div>
+                        <div class="form-group col-span-2">
+                            <label for="o_unique_client_name">Company name <span class="required">*</span></label>
+                            <input type="text" id="o_unique_client_name" placeholder="e.g. Tata Motors Ltd" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="o_commodity">Primary Commodity</label>
+                            <input type="text" id="o_commodity" placeholder="e.g. Petrochemicals">
+                        </div>
+                        <div class="form-group col-span-2" style="display:flex;align-items:flex-end;">
+                            <label class="branch-toggle">
+                                <input type="checkbox" id="isBranchToggle" onchange="toggleBranchMode()">
+                                <span>This is a branch of an existing company (different GST / address)</span>
+                            </label>
+                        </div>
+                    </div>
 
-                    <div class="section-label"><i class="fas fa-id-card"></i> Branch / Billing Identity</div>
+                    <div id="branchModeWrap" hidden>
+                        <div class="origin-picker">
+                            <div class="form-group" style="flex:1 1 340px;margin:0;">
+                                <label for="masterOriginSelect">Existing company</label>
+                                <select id="masterOriginSelect" onchange="onOriginSelect()">
+                                    <option value="">— Select company —</option>
+                                </select>
+                                <div class="origin-picker-note">GST, address, and contacts below are for this branch only.</div>
+                            </div>
+                        </div>
+                        <div class="origin-preview" id="originPreview">
+                            <div><strong>Group</strong><span id="previewGroup">—</span></div>
+                            <div><strong>Company</strong><span id="previewName">—</span></div>
+                            <div><strong>Location</strong><span id="previewLocation">—</span></div>
+                            <div><strong>Country</strong><span id="previewCountry">—</span></div>
+                        </div>
+                        <div id="existingBranchesWrap" style="display:none;margin-top:20px;">
+                            <div class="section-label"><i class="fas fa-code-branch"></i> Existing locations</div>
+                            <div class="branches-list" id="existingBranchesList"></div>
+                        </div>
+                    </div>
+
+                    <div class="section-label" id="locationSectionLabel"><i class="fas fa-id-card"></i> Location &amp; billing</div>
+                    <p id="locationSectionHint" style="color:var(--text-secondary);font-size:13px;margin:-4px 0 16px;">
+                        GST, address, and contacts apply to this location.
+                    </p>
                     <div class="form-grid-3">
                         <div class="form-group">
                             <label for="m_client_code">Client Code <span class="required">*</span></label>
                             <input type="text" id="m_client_code" placeholder="e.g. TATA-PUNE" required>
                         </div>
-                        <div class="form-group col-span-2">
-                            <label for="m_client_name">Client (Branch) Name <span class="required">*</span></label>
-                            <input type="text" id="m_client_name" placeholder="e.g. Tata Motors - Pune Factory"
-                                required>
+                        <div class="form-group col-span-2" id="branchNameWrap" hidden>
+                            <label for="m_client_name">Location / branch name <span class="required">*</span></label>
+                            <input type="text" id="m_client_name" placeholder="e.g. Tata Motors - Pune Factory">
                         </div>
                         <div class="form-group col-span-2">
                             <label for="m_gst_name">GST Display Name</label>
@@ -946,11 +983,11 @@
                     </div>
 
                     <div class="step-actions">
-                        <button type="button" class="btn btn-secondary" onclick="switchTab(1)">
-                            <i class="fas fa-arrow-left"></i> Back to Origin
+                        <button type="button" class="btn btn-secondary" onclick="window.location.href='/'">
+                            <i class="fas fa-arrow-left"></i> Back to Dashboard
                         </button>
                         <button type="submit" class="btn btn-primary" id="saveMasterBtn">
-                            <i class="fas fa-save"></i> Save Client Master
+                            <i class="fas fa-save"></i> Save Client
                         </button>
                     </div>
                 </form>

@@ -992,26 +992,27 @@ def generate_invoice_pdf(
     
     # ... Imports ...
     from backend.models.client_origin import ClientOrigin
-    from backend.models.client_master import ClientMaster
     from backend.utils.client_utils import strip_branch_suffix
+    from backend.services.client_invoicing_service import get_client_master_for_enquiry
 
-    # Strip branch suffix before lookup: "Acme_Mumbai" → "Acme"
     base_client_name = strip_branch_suffix(enquiry.client_name)
-    client_origin = db.query(ClientOrigin).filter(ClientOrigin.unique_client_name == base_client_name).first()
-    client_master = None
-    if client_origin:
-        # Try to find the specific branch that matches the stored client_name
-        client_master = db.query(ClientMaster).filter(
-            ClientMaster.origin_id == client_origin.id,
-            ClientMaster.client_name == enquiry.client_name
-        ).first()
-        if not client_master:
-            # Fallback to first/main branch
-            client_master = db.query(ClientMaster).filter(ClientMaster.origin_id == client_origin.id).first()
+    client_master = get_client_master_for_enquiry(db, enquiry_id)
+    client_origin = None
+    if client_master and client_master.origin_id:
+        client_origin = db.query(ClientOrigin).filter(ClientOrigin.id == client_master.origin_id).first()
+    if not client_origin:
+        client_origin = db.query(ClientOrigin).filter(ClientOrigin.unique_client_name == base_client_name).first()
     
-    # Always use the clean company name (without branch suffix) on the invoice
-    cust_name = client_origin.unique_client_name if client_origin else base_client_name
-    cust_addr = client_origin.office_address if client_origin else "Address specific to client..."
+    # Company name from origin; address/GST from the billed location (master)
+    cust_name = client_origin.unique_client_name if client_origin else (
+        strip_branch_suffix(client_master.client_name) if client_master else base_client_name
+    )
+    if client_master and (client_master.office_address or client_master.office_location):
+        cust_addr = client_master.office_address or client_master.office_location
+    elif client_origin:
+        cust_addr = client_origin.office_address or "Address specific to client..."
+    else:
+        cust_addr = "Address specific to client..."
     _inv_gstin = client_invoicing_service.get_customer_gstin_for_enquiry(db, enquiry_id)
     cust_gst = _inv_gstin if _inv_gstin else "N/A"
     cust_code = client_master.client_code if client_master else "N/A"

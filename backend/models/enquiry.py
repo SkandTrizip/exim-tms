@@ -9,6 +9,7 @@ class Enquiry(Base):
     id = Column(Integer, primary_key=True, index=True)
     enquiry_number = Column(String, unique=True, index=True)
     client_name = Column(String, index=True)
+    client_master_id = Column(Integer, index=True)
     shipment_type = Column(String)
     client_scope = Column(String)
     enquiry_received_date = Column(Date)

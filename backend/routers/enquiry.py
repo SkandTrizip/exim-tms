@@ -152,31 +152,17 @@ def get_hbl_document_data(enquiry_id: int, db: Session = Depends(get_db)):
     if accepted_quote and accepted_quote.shipping_line:
         sl = db.query(ShippingLine).filter(ShippingLine.shipping_line_name == accepted_quote.shipping_line).first()
 
-    # Consignor = client master / origin details (name, address, phone, email)
+    # Consignor = billed location (client master); origin only for company grouping
+    from backend.services.client_invoicing_service import get_client_master_for_enquiry
+    client_master = get_client_master_for_enquiry(db, enquiry_id)
     client_origin = None
-    client_master = None
-    if enq.client_name:
+    if client_master and client_master.origin_id:
+        client_origin = db.query(ClientOrigin).filter(ClientOrigin.id == client_master.origin_id).first()
+    elif enq.client_name:
         base_client_name = strip_branch_suffix(enq.client_name)
         client_origin = db.query(ClientOrigin).filter(
             ClientOrigin.unique_client_name == base_client_name
         ).first()
-        if client_origin:
-            client_master = db.query(ClientMaster).filter(
-                ClientMaster.origin_id == client_origin.id,
-                ClientMaster.client_name == enq.client_name,
-            ).first()
-            if not client_master:
-                client_master = db.query(ClientMaster).filter(
-                    ClientMaster.origin_id == client_origin.id
-                ).first()
-        else:
-            client_master = db.query(ClientMaster).filter(
-                ClientMaster.client_name == enq.client_name
-            ).first()
-            if client_master:
-                client_origin = db.query(ClientOrigin).filter(
-                    ClientOrigin.id == client_master.origin_id
-                ).first()
 
     consignor = build_consignor_block(enq.client_name or "", client_master, client_origin)
 

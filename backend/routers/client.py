@@ -10,7 +10,11 @@ from backend.models.user import User
 from backend.database import get_db
 from backend.models.client_master import ClientMaster
 from backend.models.client_origin import ClientOrigin
-from backend.schemas.client_master import ClientMaster as ClientMasterSchema, ClientMasterCreate
+from backend.schemas.client_master import (
+    ClientMaster as ClientMasterSchema,
+    ClientMasterCreate,
+    ClientCompanySave,
+)
 from backend.schemas.client_origin import ClientOrigin as ClientOriginSchema, ClientOriginCreate
 from pydantic import BaseModel
 from backend.services import client_invoicing_service
@@ -247,6 +251,115 @@ def create_client_origin(data: ClientOriginCreate, db: Session = Depends(get_db)
         "message": f"Client Origin and Main Branch ('{code_candidate}') created successfully."
     }
 
+
+def _origin_snapshot_from_master(master_data: dict) -> dict:
+    """Keep origin address/GST in sync for the company's first location only."""
+    return {
+        "office_location": master_data.get("office_location"),
+        "office_address": master_data.get("office_address"),
+        "gst_no": master_data.get("gst_no"),
+        "gst_address": master_data.get("office_address"),
+        "country": master_data.get("country"),
+        "pin_code": master_data.get("pin_code"),
+        "contact_person": master_data.get("contact_person"),
+        "contact_no": master_data.get("contact_no"),
+        "email_id": master_data.get("email_id"),
+        "contact_person_logistics": master_data.get("contact_person_logistics"),
+        "contact_no_logistics": master_data.get("contact_no_logistics"),
+        "email_id_logistics": master_data.get("email_id_logistics"),
+        "contact_person_finance": master_data.get("contact_person_finance"),
+        "contact_no_finance": master_data.get("contact_no_finance"),
+        "email_id_finance": master_data.get("email_id_finance"),
+        "sales_branch": master_data.get("sales_branch"),
+        "sales_person": master_data.get("sales_person"),
+        "cs_name": master_data.get("cs_name"),
+    }
+
+
+@router.post("/save-company", response_model=ClientMasterSchema)
+def save_client_company(data: ClientCompanySave, db: Session = Depends(get_db)):
+    """Create or update company + this billing location in one step."""
+    unique_name = (data.unique_client_name or "").strip()
+    master_in = data.master.dict(exclude_none=True) if hasattr(data.master, "dict") else data.master.model_dump(exclude_none=True)
+    master_in.pop("gst_doc_path", None)
+    master_in.pop("pan_doc_path", None)
+    master_in.pop("iec_doc_path", None)
+    master_in.pop("origin_id", None)
+
+    client_code = (master_in.get("client_code") or "").strip()
+    client_name = (master_in.get("client_name") or unique_name).strip()
+    if not unique_name:
+        raise HTTPException(status_code=400, detail="Company name is required.")
+    if data.is_branch and not data.origin_id:
+        raise HTTPException(status_code=400, detail="Select an existing company for this branch.")
+    if not client_code:
+        raise HTTPException(status_code=400, detail="Client code is required.")
+    if not client_name:
+        raise HTTPException(status_code=400, detail="Location / branch name is required.")
+    if not master_in.get("contact_person"):
+        raise HTTPException(status_code=400, detail="Contact person is required.")
+
+    master_in["client_code"] = client_code
+    master_in["client_name"] = client_name
+    if not master_in.get("gst_name"):
+        master_in["gst_name"] = unique_name
+
+    origin = None
+    if data.origin_id:
+        origin = db.query(ClientOrigin).filter(ClientOrigin.id == data.origin_id).first()
+        if not origin:
+            raise HTTPException(status_code=404, detail="Company not found.")
+    else:
+        origin = db.query(ClientOrigin).filter(ClientOrigin.unique_client_name == unique_name).first()
+        if origin and not data.is_branch and not data.master_id:
+            raise HTTPException(
+                status_code=400,
+                detail="A company with this name already exists. Add a branch instead.",
+            )
+        if not origin:
+            origin_payload = {
+                "group_client": data.group_client,
+                "unique_client_name": unique_name,
+                "commodity": data.commodity,
+                **{k: v for k, v in _origin_snapshot_from_master(master_in).items() if v not in (None, "")},
+            }
+            origin = ClientOrigin(**{k: v for k, v in origin_payload.items() if v is not None})
+            db.add(origin)
+            db.flush()
+
+    if origin and not data.is_branch:
+        if data.group_client:
+            origin.group_client = data.group_client
+        origin.unique_client_name = unique_name
+        if data.commodity is not None:
+            origin.commodity = data.commodity
+        for key, value in _origin_snapshot_from_master(master_in).items():
+            if value not in (None, ""):
+                setattr(origin, key, value)
+
+    existing_code = db.query(ClientMaster).filter(ClientMaster.client_code == client_code).first()
+    master = None
+    if data.master_id:
+        master = db.query(ClientMaster).filter(ClientMaster.id == data.master_id).first()
+        if not master:
+            raise HTTPException(status_code=404, detail="Client location not found.")
+        if existing_code and existing_code.id != master.id:
+            raise HTTPException(status_code=400, detail="A client with this client code already exists")
+        for key, value in master_in.items():
+            setattr(master, key, value)
+        master.origin_id = origin.id
+    else:
+        if existing_code:
+            raise HTTPException(status_code=400, detail="A client with this client code already exists")
+        master_in["origin_id"] = origin.id
+        master = ClientMaster(**master_in)
+        db.add(master)
+
+    db.commit()
+    db.refresh(origin)
+    db.refresh(master)
+    return master
+
 @router.post("/masters", response_model=ClientMasterSchema, status_code=status.HTTP_201_CREATED)
 def create_client_master(data: ClientMasterCreate, db: Session = Depends(get_db)):
     existing = db.query(ClientMaster).filter(
@@ -327,38 +440,18 @@ def invoicing_types_by_enquiry(
 @router.get("/master/by-enquiry/{enquiry_id}")
 def get_client_details_for_enquiry(enquiry_id: int, db: Session = Depends(get_db)):
     from backend.models.enquiry import Enquiry
-    from backend.utils.client_utils import strip_branch_suffix
     enquiry = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
     if not enquiry:
         raise HTTPException(status_code=404, detail="Enquiry not found")
 
-    # Strip the branch suffix ("Acme_Mumbai" → "Acme") before looking up the origin
-    base_name = strip_branch_suffix(enquiry.client_name)
+    master = client_invoicing_service.get_client_master_for_enquiry(db, enquiry_id)
+    if not master:
+        return {"error": f"No client origin or master found matching '{enquiry.client_name}'"}
 
-    origin = db.query(ClientOrigin).filter(
-        ClientOrigin.unique_client_name == base_name
-    ).first()
-
+    origin = None
+    if master.origin_id:
+        origin = db.query(ClientOrigin).filter(ClientOrigin.id == master.origin_id).first()
     if not origin:
-        # Fallback: try matching by branch client_name directly
-        master = db.query(ClientMaster).filter(
-            ClientMaster.client_name == enquiry.client_name
-        ).first()
-        if master:
-            origin = db.query(ClientOrigin).filter(ClientOrigin.id == master.origin_id).first()
-        else:
-            return {"error": f"No client origin or master found matching '{enquiry.client_name}'"}
-    
-    # Find the specific branch matching the stored client_name (for branch-specific details)
-    # First try exact match, then fallback to first branch of origin
-    master = db.query(ClientMaster).filter(
-        ClientMaster.origin_id == origin.id,
-        ClientMaster.client_name == enquiry.client_name
-    ).first()
-    if not master:
-        master = db.query(ClientMaster).filter(ClientMaster.origin_id == origin.id).first()
-
-    if not master:
         return {"error": "Client master (branch) not found for this origin"}
 
     return {"master": master, "origin": origin}

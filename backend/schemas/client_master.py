@@ -57,6 +57,17 @@ class ClientMasterCreate(ClientMasterBase):
 class ClientMasterUpdate(ClientMasterBase):
     pass
 
+
+class ClientCompanySave(BaseModel):
+    """One-shot save for company (origin) + this location (master)."""
+    origin_id: Optional[int] = None
+    master_id: Optional[int] = None
+    is_branch: bool = False
+    group_client: Optional[str] = None
+    unique_client_name: Optional[str] = None
+    commodity: Optional[str] = None
+    master: ClientMasterCreate
+
 class ClientMaster(ClientMasterBase):
     id: int
     status: Optional[str] = "pending"

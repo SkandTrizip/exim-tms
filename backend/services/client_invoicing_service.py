@@ -32,6 +32,12 @@ def get_client_master_for_enquiry(db: Session, enquiry_id: int) -> Optional[Clie
 
 
 def _master_for_enquiry(db: Session, enquiry: Enquiry) -> Optional[ClientMaster]:
+    master_id = getattr(enquiry, "client_master_id", None)
+    if master_id:
+        by_id = db.query(ClientMaster).filter(ClientMaster.id == master_id).first()
+        if by_id:
+            return by_id
+
     base_name = strip_branch_suffix(enquiry.client_name or "")
     origin = (
         db.query(ClientOrigin)
@@ -79,19 +85,26 @@ def get_customer_invoicing_type_for_enquiry(db: Session, enquiry_id: int) -> str
 
 
 def get_customer_gstin_for_enquiry(db: Session, enquiry_id: int) -> Optional[str]:
-    """GSTIN on the tax invoice customer block — ``client_origin.gst_no`` (not branch master)."""
+    """GSTIN on the tax invoice — branch master first, company origin as fallback."""
     enquiry = db.query(Enquiry).filter(Enquiry.id == enquiry_id).first()
     if not enquiry:
         return None
-    base_name = strip_branch_suffix(enquiry.client_name or "")
-    origin = (
-        db.query(ClientOrigin)
-        .filter(ClientOrigin.unique_client_name == base_name)
-        .first()
-    )
-    raw = (origin.gst_no if origin else None) or ""
-    raw = raw.strip()
-    return raw or None
+    master = _master_for_enquiry(db, enquiry)
+    raw = (getattr(master, "gst_no", None) or "").strip()
+    if raw:
+        return raw
+    origin = None
+    if master and master.origin_id:
+        origin = db.query(ClientOrigin).filter(ClientOrigin.id == master.origin_id).first()
+    if not origin:
+        base_name = strip_branch_suffix(enquiry.client_name or "")
+        origin = (
+            db.query(ClientOrigin)
+            .filter(ClientOrigin.unique_client_name == base_name)
+            .first()
+        )
+    fallback = (origin.gst_no if origin else None) or ""
+    return fallback.strip() or None
 
 
 def get_customer_invoicing_types_for_enquiries(
