@@ -250,6 +250,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('masterForm').addEventListener('submit', handleMasterSubmit);
     document.getElementById('m_payment_terms').addEventListener('change', toggleCreditFields);
     document.getElementById('o_unique_client_name')?.addEventListener('input', syncCompanyNameToLocation);
+    document.getElementById('isBranchToggle')?.addEventListener('change', toggleBranchMode);
     toggleCreditFields();
     toggleBranchMode();
 
@@ -271,7 +272,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         initEmbeddedStepToggles();
     }
-    hideEmbeddedDrawerBackButtons();
+    if (typeof hideEmbeddedDrawerBackButtons === 'function') {
+        hideEmbeddedDrawerBackButtons();
+    }
 });
 
 function setEmbeddedPanelVisible(n) {
