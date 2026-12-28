@@ -31,10 +31,16 @@ function fileAuthHeaders() {
 }
 
 const CLIENT_DOC_MAX_BYTES = 10 * 1024 * 1024;
+const CLIENT_DOC_FIELDS = {
+    m_gst_doc: { boxId: 'gstDocBox', nameId: 'gstDocName', field: 'gst_doc', pathKey: 'gst_doc_path', existingId: 'gstDocExisting', label: 'GST' },
+    m_pan_doc: { boxId: 'panDocBox', nameId: 'panDocName', field: 'pan_doc', pathKey: 'pan_doc_path', existingId: 'panDocExisting', label: 'PAN' },
+    m_iec_doc: { boxId: 'iecDocBox', nameId: 'iecDocName', field: 'iec_doc', pathKey: 'iec_doc_path', existingId: 'iecDocExisting', label: 'IEC' },
+};
 
 function handleClientDocSelect(input, boxId, nameId) {
-    const box = document.getElementById(boxId);
-    const name = document.getElementById(nameId);
+    const meta = CLIENT_DOC_FIELDS[input.id] || { boxId, nameId };
+    const box = document.getElementById(meta.boxId || boxId);
+    const name = document.getElementById(meta.nameId || nameId);
     const file = input.files && input.files[0];
     if (!file) {
         box?.classList.remove('has-file');
@@ -58,6 +64,11 @@ function handleClientDocSelect(input, boxId, nameId) {
     }
     box?.classList.add('has-file');
     if (name) name.textContent = file.name;
+
+    // Existing clients (pending or approved) can attach KYC without waiting for Save.
+    if (editingMasterId && meta.field) {
+        uploadOneClientDoc(editingMasterId, meta, file, input, box, name);
+    }
 }
 window.handleClientDocSelect = handleClientDocSelect;
 
@@ -70,11 +81,15 @@ function clientDocUrl(path) {
 function setExistingClientDoc(existingId, path, label) {
     const el = document.getElementById(existingId);
     if (!el) return;
+    const box = el.previousElementSibling;
+    const uploadLabel = box?.querySelector?.('.upload-label');
     if (!path) {
         el.innerHTML = '';
+        if (uploadLabel) uploadLabel.textContent = `Upload ${label}`;
         return;
     }
     el.innerHTML = `<a href="${clientDocUrl(path)}" target="_blank" rel="noopener">View current ${label}</a>`;
+    if (uploadLabel) uploadLabel.textContent = `Replace ${label}`;
 }
 
 function resetClientDocUploads() {
@@ -93,6 +108,45 @@ function resetClientDocUploads() {
         const el = document.getElementById(id);
         if (el) el.innerHTML = '';
     });
+    const defaultLabels = { gstDocBox: 'Upload GST', panDocBox: 'Upload PAN', iecDocBox: 'Upload IEC' };
+    Object.entries(defaultLabels).forEach(([boxId, text]) => {
+        const labelEl = document.querySelector(`#${boxId} .upload-label`);
+        if (labelEl) labelEl.textContent = text;
+    });
+}
+
+async function postClientMasterDocs(masterId, formData) {
+    const res = await fetch(`${API}/api/client/masters/${masterId}/upload-docs`, {
+        method: 'POST',
+        headers: fileAuthHeaders(),
+        body: formData,
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const detail = err.detail || 'Could not upload KYC documents.';
+        throw new Error(typeof detail === 'string' ? detail : 'Could not upload KYC documents.');
+    }
+    return res.json();
+}
+
+async function uploadOneClientDoc(masterId, meta, file, input, box, name) {
+    const formData = new FormData();
+    formData.append(meta.field, file);
+    box?.classList.add('uploading');
+    if (name) name.textContent = `Uploading ${file.name}…`;
+    try {
+        const saved = await postClientMasterDocs(masterId, formData);
+        setExistingClientDoc(meta.existingId, saved[meta.pathKey], meta.label);
+        if (name) name.textContent = `${file.name} · uploaded`;
+        if (input) input.value = '';
+    } catch (err) {
+        if (input) input.value = '';
+        box?.classList.remove('has-file');
+        if (name) name.textContent = '';
+        showModal('error', 'Upload failed', err.message || 'Could not upload this document. Try again.');
+    } finally {
+        box?.classList.remove('uploading');
+    }
 }
 
 async function uploadClientMasterDocs(masterId) {
@@ -106,16 +160,10 @@ async function uploadClientMasterDocs(masterId) {
     if (panFile) formData.append('pan_doc', panFile);
     if (iecFile) formData.append('iec_doc', iecFile);
 
-    const res = await fetch(`${API}/api/client/masters/${masterId}/upload-docs`, {
-        method: 'POST',
-        headers: fileAuthHeaders(),
-        body: formData,
-    });
-    if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        const detail = err.detail || 'Could not upload KYC documents.';
-        throw new Error(typeof detail === 'string' ? detail : 'Could not upload KYC documents.');
-    }
+    const saved = await postClientMasterDocs(masterId, formData);
+    setExistingClientDoc('gstDocExisting', saved.gst_doc_path, 'GST');
+    setExistingClientDoc('panDocExisting', saved.pan_doc_path, 'PAN');
+    setExistingClientDoc('iecDocExisting', saved.iec_doc_path, 'IEC');
     return { ok: true };
 }
 
@@ -194,13 +242,13 @@ function initEmbeddedStepToggles() {
 
 function applyEmbeddedViewMode() {
     document.querySelectorAll('#originForm input, #originForm select, #originForm textarea, #masterForm input, #masterForm select, #masterForm textarea').forEach((el) => {
-        if (el.type === 'hidden') return;
+        if (el.type === 'hidden' || el.type === 'file') return;
         el.disabled = true;
         if (el.tagName !== 'SELECT') el.readOnly = true;
     });
     document.querySelectorAll('#masterForm .upload-box').forEach((box) => {
-        box.style.pointerEvents = 'none';
-        box.style.opacity = '0.65';
+        box.style.pointerEvents = '';
+        box.style.opacity = '';
     });
     document.querySelectorAll('#saveOriginBtn, #saveMasterBtn').forEach((btn) => {
         if (btn) btn.style.display = 'none';
@@ -810,7 +858,8 @@ async function editClient(id, viewOnly = false) {
         setEmbeddedPanelVisible(2);
         updateEmbeddedStepbar(2);
 
-        if (viewOnly || isEmbeddedMaster() && new URLSearchParams(window.location.search).get('view') === '1') {
+        // KYC uploads stay available on edit/view for pending and approved records.
+        if (viewOnly || (isEmbeddedMaster() && new URLSearchParams(window.location.search).get('view') === '1')) {
             applyEmbeddedViewMode();
         }
     } catch (e) {
