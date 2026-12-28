@@ -10,6 +10,9 @@ class ClientMasterBase(BaseModel):
     gst_no: Optional[str] = None
     pan_no: Optional[str] = None
     iec_code: Optional[str] = None
+    gst_doc_path: Optional[str] = None
+    pan_doc_path: Optional[str] = None
+    iec_doc_path: Optional[str] = None
     co_registration_type: Optional[str] = None
     office_location: Optional[str] = None
     office_address: Optional[str] = None

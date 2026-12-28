@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
 import datetime
+import os
+import shutil
+import uuid
 from backend.routers.auth import require_admin, get_current_user
 from backend.models.user import User
 from backend.database import get_db
@@ -11,7 +14,41 @@ from backend.schemas.client_master import ClientMaster as ClientMasterSchema, Cl
 from backend.schemas.client_origin import ClientOrigin as ClientOriginSchema, ClientOriginCreate
 from pydantic import BaseModel
 from backend.services import client_invoicing_service
+from backend.config import UPLOAD_DIR
 from backend.utils.logger import logger
+
+CLIENT_DOC_MAX_BYTES = 10 * 1024 * 1024
+CLIENT_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png"}
+
+
+def save_client_master_upload(file: UploadFile, subfolder: str = "client_masters") -> str:
+    if not file or not (file.filename or "").strip():
+        raise HTTPException(status_code=400, detail="No file selected.")
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in CLIENT_DOC_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF, JPG, and PNG files are allowed.",
+        )
+    file.file.seek(0, os.SEEK_END)
+    size = file.file.tell()
+    file.file.seek(0)
+    if size > CLIENT_DOC_MAX_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{file.filename} exceeds the 10 MB limit.",
+        )
+    dest_dir = os.path.join(UPLOAD_DIR, subfolder)
+    os.makedirs(dest_dir, exist_ok=True)
+    filename = f"{uuid.uuid4().hex}{ext}"
+    dest = os.path.join(dest_dir, filename)
+    try:
+        with open(dest, "wb") as buf:
+            shutil.copyfileobj(file.file, buf)
+    except OSError as exc:
+        logger.exception("Failed to save client master document: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not save the document. Try again.")
+    return f"/uploads/{subfolder}/{filename}"
 
 router = APIRouter()
 
@@ -127,6 +164,9 @@ def get_all_client_masters(db: Session = Depends(get_db)):
             "gst_no": m.gst_no,
             "pan_no": m.pan_no,
             "iec_code": m.iec_code,
+            "gst_doc_path": m.gst_doc_path,
+            "pan_doc_path": m.pan_doc_path,
+            "iec_doc_path": m.iec_doc_path,
             "contact_person": m.contact_person,
             "contact_no": m.contact_no,
             "email_id": m.email_id,
@@ -214,7 +254,11 @@ def create_client_master(data: ClientMasterCreate, db: Session = Depends(get_db)
     ).first()
     if existing:
         raise HTTPException(status_code=400, detail="A client with this client code already exists")
-    master = ClientMaster(**data.dict(exclude_none=True))
+    payload = data.dict(exclude_none=True)
+    payload.pop("gst_doc_path", None)
+    payload.pop("pan_doc_path", None)
+    payload.pop("iec_doc_path", None)
+    master = ClientMaster(**payload)
     db.add(master)
     db.commit()
     db.refresh(master)
@@ -228,6 +272,9 @@ def update_client_master(id: int, data: ClientMasterCreate, db: Session = Depend
         raise HTTPException(status_code=404, detail="Client Master not found")
         
     update_data = data.dict(exclude_unset=True)
+    update_data.pop("gst_doc_path", None)
+    update_data.pop("pan_doc_path", None)
+    update_data.pop("iec_doc_path", None)
     for key, value in update_data.items():
         setattr(master, key, value)
         
@@ -236,6 +283,31 @@ def update_client_master(id: int, data: ClientMasterCreate, db: Session = Depend
     return master
 
 # ── Detail / relation endpoints ───────────────────────────────────────────────
+
+@router.post("/masters/{id}/upload-docs", response_model=ClientMasterSchema)
+def upload_client_master_docs(
+    id: int,
+    gst_doc: Optional[UploadFile] = File(None),
+    pan_doc: Optional[UploadFile] = File(None),
+    iec_doc: Optional[UploadFile] = File(None),
+    db: Session = Depends(get_db),
+):
+    """Upload GST, PAN, and IEC documents (10 MB each)."""
+    master = db.query(ClientMaster).filter(ClientMaster.id == id).first()
+    if not master:
+        raise HTTPException(status_code=404, detail="Client Master not found")
+
+    if gst_doc and gst_doc.filename:
+        master.gst_doc_path = save_client_master_upload(gst_doc)
+    if pan_doc and pan_doc.filename:
+        master.pan_doc_path = save_client_master_upload(pan_doc)
+    if iec_doc and iec_doc.filename:
+        master.iec_doc_path = save_client_master_upload(iec_doc)
+
+    db.commit()
+    db.refresh(master)
+    return master
+
 
 @router.get("/masters/by-origin/{origin_id}", response_model=List[ClientMasterSchema])
 def get_masters_by_origin(origin_id: int, db: Session = Depends(get_db)):

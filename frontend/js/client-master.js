@@ -25,6 +25,100 @@ function authHeaders() {
     return t ? { 'Authorization': `Bearer ${t}`, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
 }
 
+function fileAuthHeaders() {
+    const t = localStorage.getItem('token') || '';
+    return t ? { 'Authorization': `Bearer ${t}` } : {};
+}
+
+const CLIENT_DOC_MAX_BYTES = 10 * 1024 * 1024;
+
+function handleClientDocSelect(input, boxId, nameId) {
+    const box = document.getElementById(boxId);
+    const name = document.getElementById(nameId);
+    const file = input.files && input.files[0];
+    if (!file) {
+        box?.classList.remove('has-file');
+        if (name) name.textContent = '';
+        return;
+    }
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (!['pdf', 'jpg', 'jpeg', 'png'].includes(ext)) {
+        input.value = '';
+        box?.classList.remove('has-file');
+        if (name) name.textContent = '';
+        showModal('warning', 'Invalid file type', 'Upload a PDF, JPG, or PNG file.');
+        return;
+    }
+    if (file.size > CLIENT_DOC_MAX_BYTES) {
+        input.value = '';
+        box?.classList.remove('has-file');
+        if (name) name.textContent = '';
+        showModal('warning', 'File too large', `${file.name} exceeds the 10 MB limit. Choose a smaller file.`);
+        return;
+    }
+    box?.classList.add('has-file');
+    if (name) name.textContent = file.name;
+}
+window.handleClientDocSelect = handleClientDocSelect;
+
+function clientDocUrl(path) {
+    if (!path) return '';
+    if (/^https?:\/\//i.test(path)) return path;
+    return `${API}${path}`;
+}
+
+function setExistingClientDoc(existingId, path, label) {
+    const el = document.getElementById(existingId);
+    if (!el) return;
+    if (!path) {
+        el.innerHTML = '';
+        return;
+    }
+    el.innerHTML = `<a href="${clientDocUrl(path)}" target="_blank" rel="noopener">View current ${label}</a>`;
+}
+
+function resetClientDocUploads() {
+    ['m_gst_doc', 'm_pan_doc', 'm_iec_doc'].forEach((id) => {
+        const input = document.getElementById(id);
+        if (input) input.value = '';
+    });
+    ['gstDocBox', 'panDocBox', 'iecDocBox'].forEach((id) => {
+        document.getElementById(id)?.classList.remove('has-file');
+    });
+    ['gstDocName', 'panDocName', 'iecDocName'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = '';
+    });
+    ['gstDocExisting', 'panDocExisting', 'iecDocExisting'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+    });
+}
+
+async function uploadClientMasterDocs(masterId) {
+    const gstFile = document.getElementById('m_gst_doc')?.files?.[0];
+    const panFile = document.getElementById('m_pan_doc')?.files?.[0];
+    const iecFile = document.getElementById('m_iec_doc')?.files?.[0];
+    if (!gstFile && !panFile && !iecFile) return { ok: true };
+
+    const formData = new FormData();
+    if (gstFile) formData.append('gst_doc', gstFile);
+    if (panFile) formData.append('pan_doc', panFile);
+    if (iecFile) formData.append('iec_doc', iecFile);
+
+    const res = await fetch(`${API}/api/client/masters/${masterId}/upload-docs`, {
+        method: 'POST',
+        headers: fileAuthHeaders(),
+        body: formData,
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const detail = err.detail || 'Could not upload KYC documents.';
+        throw new Error(typeof detail === 'string' ? detail : 'Could not upload KYC documents.');
+    }
+    return { ok: true };
+}
+
 function isEmbeddedMaster() {
     return document.documentElement.classList.contains('embedded-mode');
 }
@@ -103,6 +197,10 @@ function applyEmbeddedViewMode() {
         if (el.type === 'hidden') return;
         el.disabled = true;
         if (el.tagName !== 'SELECT') el.readOnly = true;
+    });
+    document.querySelectorAll('#masterForm .upload-box').forEach((box) => {
+        box.style.pointerEvents = 'none';
+        box.style.opacity = '0.65';
     });
     document.querySelectorAll('#saveOriginBtn, #saveMasterBtn').forEach((btn) => {
         if (btn) btn.style.display = 'none';
@@ -576,34 +674,41 @@ async function handleMasterSubmit(e) {
 
         if (res.ok) {
             const savedItem = await res.json();
+            let docsWarning = '';
+            try {
+                await uploadClientMasterDocs(savedItem.id);
+            } catch (docErr) {
+                docsWarning = `${docErr.message || 'KYC files were not uploaded.'} You can edit this client and upload them again.`;
+            }
+            const successMessage = `Branch "${savedItem.client_name || clientName}" (Code: ${savedItem.client_code || clientCode}) has been ${masterId ? 'updated' : 'created'} successfully.`;
             if (isEmbeddedMaster()) {
                 notifyMasterSaved('client', {
                     updated: !!masterId,
                     name: savedItem.client_name || clientName,
                     code: savedItem.client_code || clientCode,
-                    message: masterId
-                        ? `Branch "${savedItem.client_name || clientName}" was updated successfully.`
-                        : `Branch "${savedItem.client_name || clientName}" was created successfully.`,
+                    message: docsWarning ? `${successMessage} ${docsWarning}` : successMessage,
                 });
                 return savedItem;
             }
-            showModal('success', `Client Master ${masterId ? 'Updated' : 'Saved'}!`,
-                `Branch "${savedItem.client_name}" (Code: ${savedItem.client_code}) has been ${masterId ? 'updated' : 'created'} successfully.`,
-                () => {
-                    if (masterId) {
-                        resetMasterForm();
-                        editingMasterId = null;
-                        const saveBtn = document.getElementById('saveMasterBtn');
-                        if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Save Client Master';
-                        switchTab(3);
-                    } else if (confirm('Add another branch to the same Origin?')) {
-                        resetMasterForm();
-                        onOriginSelect();
-                    } else {
-                        window.location.href = '/';
-                    }
+            const afterSave = () => {
+                if (masterId) {
+                    resetMasterForm();
+                    editingMasterId = null;
+                    const saveBtn = document.getElementById('saveMasterBtn');
+                    if (saveBtn) saveBtn.innerHTML = '<i class="fas fa-save"></i> Save Client Master';
+                    switchTab(3);
+                } else if (confirm('Add another branch to the same Origin?')) {
+                    resetMasterForm();
+                    onOriginSelect();
+                } else {
+                    window.location.href = '/';
                 }
-            );
+            };
+            if (docsWarning) {
+                showModal('warning', 'Client saved, documents failed', docsWarning, afterSave);
+            } else {
+                showModal('success', `Client Master ${masterId ? 'Updated' : 'Saved'}!`, successMessage, afterSave);
+            }
             return savedItem;
         }
 
@@ -692,6 +797,10 @@ async function editClient(id, viewOnly = false) {
         });
 
         toggleCreditFields();
+        resetClientDocUploads();
+        setExistingClientDoc('gstDocExisting', master.gst_doc_path, 'GST');
+        setExistingClientDoc('panDocExisting', master.pan_doc_path, 'PAN');
+        setExistingClientDoc('iecDocExisting', master.iec_doc_path, 'IEC');
 
         const saveBtn = document.getElementById('saveMasterBtn');
         if (saveBtn) {
@@ -744,6 +853,7 @@ function resetMasterForm() {
     document.getElementById('masterForm').reset();
     editingMasterId = null;
     document.getElementById('saveMasterBtn').innerHTML = '<i class="fas fa-save"></i> Save Client Master';
+    resetClientDocUploads();
     toggleCreditFields();
 }
 
@@ -808,6 +918,15 @@ async function openSummary(id) {
                     ['GST Number', c.gst_no],
                     ['PAN Number', c.pan_no],
                     ['IEC Code', c.iec_code],
+                    ['GST document', c.gst_doc_path
+                        ? `<a href="${clientDocUrl(c.gst_doc_path)}" target="_blank" rel="noopener">View GST</a>`
+                        : '—'],
+                    ['PAN document', c.pan_doc_path
+                        ? `<a href="${clientDocUrl(c.pan_doc_path)}" target="_blank" rel="noopener">View PAN</a>`
+                        : '—'],
+                    ['IEC document', c.iec_doc_path
+                        ? `<a href="${clientDocUrl(c.iec_doc_path)}" target="_blank" rel="noopener">View IEC</a>`
+                        : '—'],
                     ['Registration', c.co_registration_type]
                 ]
             },

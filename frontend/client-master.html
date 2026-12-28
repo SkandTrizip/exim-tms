@@ -191,6 +191,78 @@
             grid-column: 1 / -1;
         }
 
+        .upload-box {
+            border: 2px dashed var(--border-medium);
+            border-radius: var(--radius-lg);
+            padding: 18px 16px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--gray-50);
+            position: relative;
+        }
+
+        .upload-box:hover,
+        .upload-box:focus-within {
+            border-color: var(--navy-500);
+            background: var(--gray-100);
+        }
+
+        .upload-box input[type="file"] {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            cursor: pointer;
+            border: none;
+            padding: 0;
+        }
+
+        .upload-box .upload-icon {
+            font-size: 1.5rem;
+            color: var(--navy-500);
+            margin-bottom: 6px;
+        }
+
+        .upload-box .upload-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--navy-700);
+        }
+
+        .upload-box .upload-hint {
+            font-size: 11px;
+            color: var(--text-tertiary);
+            margin-top: 2px;
+        }
+
+        .upload-box.has-file {
+            border-color: var(--success);
+            background: #F0FDF4;
+        }
+
+        .upload-box.has-file .upload-icon {
+            color: var(--success);
+        }
+
+        .upload-filename {
+            font-size: 11px;
+            color: var(--navy-800);
+            font-weight: 600;
+            margin-top: 6px;
+            word-break: break-all;
+        }
+
+        .upload-existing {
+            margin-top: 6px;
+            font-size: 12px;
+        }
+
+        .upload-existing a {
+            color: var(--primary, #2563eb);
+            font-weight: 600;
+            text-decoration: none;
+        }
+
         /* Step navigation */
         .step-actions {
             display: flex;
@@ -519,6 +591,46 @@
                                 <option>Public Ltd</option>
                                 <option>Trust</option>
                             </select>
+                        </div>
+                    </div>
+
+                    <div class="section-label"><i class="fas fa-file-upload"></i> KYC documents</div>
+                    <div class="form-grid-3" style="margin-bottom: 8px;">
+                        <div class="form-group">
+                            <label>GST certificate</label>
+                            <div class="upload-box" id="gstDocBox">
+                                <input type="file" id="m_gst_doc" accept=".pdf,.jpg,.jpeg,.png"
+                                    onchange="handleClientDocSelect(this,'gstDocBox','gstDocName')">
+                                <div class="upload-icon"><i class="fas fa-file-alt"></i></div>
+                                <div class="upload-label">Upload GST</div>
+                                <div class="upload-hint">PDF, JPG, PNG · max 10 MB</div>
+                                <div class="upload-filename" id="gstDocName"></div>
+                            </div>
+                            <div class="upload-existing" id="gstDocExisting"></div>
+                        </div>
+                        <div class="form-group">
+                            <label>PAN card</label>
+                            <div class="upload-box" id="panDocBox">
+                                <input type="file" id="m_pan_doc" accept=".pdf,.jpg,.jpeg,.png"
+                                    onchange="handleClientDocSelect(this,'panDocBox','panDocName')">
+                                <div class="upload-icon"><i class="fas fa-id-card"></i></div>
+                                <div class="upload-label">Upload PAN</div>
+                                <div class="upload-hint">PDF, JPG, PNG · max 10 MB</div>
+                                <div class="upload-filename" id="panDocName"></div>
+                            </div>
+                            <div class="upload-existing" id="panDocExisting"></div>
+                        </div>
+                        <div class="form-group">
+                            <label>IEC document</label>
+                            <div class="upload-box" id="iecDocBox">
+                                <input type="file" id="m_iec_doc" accept=".pdf,.jpg,.jpeg,.png"
+                                    onchange="handleClientDocSelect(this,'iecDocBox','iecDocName')">
+                                <div class="upload-icon"><i class="fas fa-passport"></i></div>
+                                <div class="upload-label">Upload IEC</div>
+                                <div class="upload-hint">PDF, JPG, PNG · max 10 MB</div>
+                                <div class="upload-filename" id="iecDocName"></div>
+                            </div>
+                            <div class="upload-existing" id="iecDocExisting"></div>
                         </div>
                     </div>
 

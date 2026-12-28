@@ -14,6 +14,9 @@ class ClientMaster(Base):
     gst_no = Column(String)
     pan_no = Column(String)
     iec_code = Column(String)
+    gst_doc_path = Column(String)
+    pan_doc_path = Column(String)
+    iec_doc_path = Column(String)
     co_registration_type = Column(String) # Fixed: Proprietorship, Private Ltd, LLP
     office_location = Column(String)
     office_address = Column(String)
