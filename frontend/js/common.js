@@ -260,6 +260,15 @@ function openCreateInvoicePage(enquiryId, options = null) {
 
 window.openCreateInvoicePage = openCreateInvoicePage;
 
+function openProformaInvoicePage(enquiryId) {
+    const params = new URLSearchParams({
+        enquiry_id: String(enquiryId),
+        proforma: '1',
+    });
+    window.location.href = `/create-invoice?${params.toString()}`;
+}
+window.openProformaInvoicePage = openProformaInvoicePage;
+
 function goBack() {
     if (isEmbeddedDrawer()) return;
 
@@ -269,6 +278,10 @@ function goBack() {
         return;
     }
     if (path.includes('create-invoice')) {
+        if (new URLSearchParams(window.location.search).get('proforma') === '1') {
+            window.location.href = '/#quotes';
+            return;
+        }
         window.location.href = '/#finance-invoices';
         return;
     }

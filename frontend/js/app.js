@@ -3925,6 +3925,9 @@ function renderEnquiryActions(e, quoteStatus = null, status = null) {
                 <button class="actions-item" onclick="openActionModal('view-quotes', ${e.id})">
                     <i class="fas fa-file-invoice-dollar"></i> View Quotes
                 </button>
+                <button class="actions-item" onclick="openProformaInvoicePage(${e.id})">
+                    <i class="fas fa-file-export"></i> Proforma invoice
+                </button>
             `;
         } else {
             html += `

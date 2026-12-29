@@ -1044,6 +1044,9 @@ function showPostConfirmOptions(quote) {
                 <button class="btn btn-primary" onclick="postConfirmViewBreakdown()" style="padding: 10px 14px; background: #2563eb; border: none;">
                     <i class="fas fa-list"></i> Final rate breakdown
                 </button>
+                <button class="btn btn-primary" onclick="openProformaInvoicePage(${enquiryId})" style="padding: 10px 14px; background: #0f766e; border: none;">
+                    <i class="fas fa-file-export"></i> Proforma invoice
+                </button>
                 <button class="btn btn-primary" onclick="postConfirmGoTracking(${enquiryId})" style="padding: 10px 14px; background: #059669; border: none;">
                     <i class="fas fa-route"></i> Proceed to tracking
                 </button>
@@ -1077,8 +1080,15 @@ window.postConfirmGoTracking = postConfirmGoTracking;
 function bindQuoteConfirmationActions() {
     const breakdownBtn = document.getElementById('postConfirmViewBreakdownBtn');
     const trackingBtn = document.getElementById('postConfirmGoTrackingBtn');
+    const proformaBtn = document.getElementById('postConfirmProformaBtn');
     if (breakdownBtn) {
         breakdownBtn.addEventListener('click', () => postConfirmViewBreakdown());
+    }
+    if (proformaBtn) {
+        proformaBtn.addEventListener('click', () => {
+            const id = currentEnquiry?.id;
+            if (id && typeof openProformaInvoicePage === 'function') openProformaInvoicePage(id);
+        });
     }
     if (trackingBtn) {
         trackingBtn.addEventListener('click', () => {

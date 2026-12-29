@@ -121,7 +121,7 @@
     <main>
         <div class="container">
             <div class="ci-page-header">
-                <button type="button" class="btn btn-secondary" onclick="goBack()">
+                <button type="button" class="btn btn-secondary" id="ciBackBtn" onclick="goBack()">
                     <i class="fas fa-arrow-left"></i> Back to Finance
                 </button>
                 <span id="invoiceStatusPill" class="ci-status-pill ci-status-pill--pending" role="status">Pending</span>
@@ -157,7 +157,7 @@
 
             <div class="invoice-card">
                 <div class="invoice-card-header">
-                    <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Prefix details (read-only)</h3>
+                    <h3 id="ciPrefixTitle" style="margin: 0; font-size: 18px; color: var(--navy-800);">Prefix details (read-only)</h3>
                 </div>
 
                 <div class="ci-prefix-layout">
@@ -321,7 +321,7 @@
 
             <div class="invoice-card">
                 <div class="invoice-card-header" style="flex-wrap: wrap; gap: 12px;">
-                    <h3 style="margin: 0; font-size: 18px; color: var(--navy-800);">Zoho Books — line items to book</h3>
+                    <h3 id="ciChargesTitle" style="margin: 0; font-size: 18px; color: var(--navy-800);">Zoho Books — line items to book</h3>
                     <div id="zohoArSyncPanel" class="ci-zoho-ar-panel" hidden>
                         <div id="zohoArSyncInner" class="ci-zoho-ar-inner" aria-live="polite"></div>
                     </div>
@@ -353,9 +353,13 @@
 
                 <div class="form-actions form-actions-bar"
                     style="background: #f8fafc; padding: 24px; border-top: 1px solid var(--border-light); display: flex; gap: 16px; justify-content: flex-end; flex-wrap: wrap;">
-                    <button class="btn btn-primary" onclick="confirmRecordInvoice()"
+                    <button class="btn btn-primary" id="recordInvoiceBtn" onclick="confirmRecordInvoice()"
                         style="background-color: var(--navy-600);">
                         <i class="fas fa-save"></i> Record Invoice
+                    </button>
+                    <button class="btn btn-primary" id="proformaDownloadBtn" onclick="generateInvoice('proforma')"
+                        hidden style="background-color: #0f766e;">
+                        <i class="fas fa-file-pdf"></i> Download Proforma
                     </button>
 
                     <!-- Split Download PDF dropdown -->
@@ -403,7 +407,7 @@
 
     <script src="js/config.js"></script>
     <script src="js/common.js"></script>
-    <script src="js/create-invoice.js?v=zoho-irn-sync"></script>
+    <script src="js/create-invoice.js?v=proforma1"></script>
 </body>
 
 </html>

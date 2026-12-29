@@ -799,7 +799,7 @@ def generate_invoice_pdf(
     enquiry_id: int, 
     invoice_number: str,
     invoice_date: str,
-    invoice_type: str = "draft",  # 'draft' or 'tax'
+    invoice_type: str = "draft",  # 'draft', 'tax', or 'proforma'
     place_of_supply: str = "06AAFCL3674H1ZE/Gurugram",
     irn: str = None,
     customer_invoice_no: Optional[str] = None,
@@ -810,6 +810,14 @@ def generate_invoice_pdf(
         None,
         description="Manual USD→INR ROE for USD dual invoices (required; never uses live API)",
     ),
+    consignee: Optional[str] = None,
+    vessel: Optional[str] = None,
+    voyage: Optional[str] = None,
+    port_of_origin: Optional[str] = None,
+    final_destination: Optional[str] = None,
+    etd: Optional[str] = None,
+    eta: Optional[str] = None,
+    master_number: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     # 1. Fetch Data
@@ -819,7 +827,9 @@ def generate_invoice_pdf(
         logger.warning(f"Failed to generate invoice PDF: Enquiry {enquiry_id} not found")
         raise HTTPException(status_code=404, detail="Enquiry not found")
 
-    _reject_main_invoice_when_booking_cancelled(db, enquiry_id, item_type)
+    is_proforma = (invoice_type or "").strip().lower() == "proforma"
+    if not is_proforma:
+        _reject_main_invoice_when_booking_cancelled(db, enquiry_id, item_type)
 
     # Fetch charge containers — post-SI final quote when present, else accepted quote
     containers, charge_source = invoice_quote_service.get_invoice_charge_containers(db, enquiry_id)
@@ -1035,14 +1045,35 @@ def generate_invoice_pdf(
     elif client_origin:
         shipper_val = f"{client_origin.unique_client_name}<br/>{client_origin.office_address}"
         
-    consignee_val = status.consignee if (status and status.consignee) else "N/A"
-    por = status.port_of_origin if status else "N/A"
-    pod = status.final_destination if status else "N/A"
-    vessel = status.vessel if status else "N/A"
-    voyage = status.voyage if status else "N/A"
-    etd = status.etd.strftime("%d-%b-%y") if (status and status.etd) else "N/A"
-    eta = status.eta.strftime("%d-%b-%y") if (status and status.eta) else "N/A"
-    master_no = status.master_number if status else "N/A"
+    def _pdf_text(*candidates):
+        for raw in candidates:
+            text = (str(raw).strip() if raw is not None else "")
+            if text and text.upper() not in ("N/A", "---", "-"):
+                return text
+        return "N/A"
+
+    consignee_val = _pdf_text(consignee, status.consignee if status else None)
+    por = _pdf_text(port_of_origin, status.port_of_origin if status else None)
+    pod = _pdf_text(final_destination, status.final_destination if status else None)
+    vessel = _pdf_text(vessel, status.vessel if status else None)
+    voyage = _pdf_text(voyage, status.voyage if status else None)
+
+    def _pdf_date(override, dt_val):
+        text = _pdf_text(override)
+        if text != "N/A":
+            for fmt in ("%Y-%m-%d", "%d-%b-%y", "%d-%b-%Y", "%d/%m/%Y"):
+                try:
+                    return datetime.datetime.strptime(text, fmt).strftime("%d-%b-%y")
+                except ValueError:
+                    continue
+            return text
+        if dt_val:
+            return dt_val.strftime("%d-%b-%y")
+        return "N/A"
+
+    etd = _pdf_date(etd, status.etd if status else None)
+    eta = _pdf_date(eta, status.eta if status else None)
+    master_no = _pdf_text(master_number, status.master_number if status else None)
     reverse_charge = "No"
     
     job_no = enquiry.enquiry_number or "N/A"
@@ -1053,7 +1084,10 @@ def generate_invoice_pdf(
     else:
         house_no = "N/A"
     
-    inv_no_val = invoice_number if invoice_number else "INV-DRAFT"
+    if is_proforma:
+        inv_no_val = (invoice_number or "").strip() or "PROFORMA"
+    else:
+        inv_no_val = invoice_number if invoice_number else "INV-DRAFT"
     inv_date_val = inv_date_for_roe.strftime("%d-%b-%y")
         
     due_date_val = "N/A"
@@ -1066,10 +1100,18 @@ def generate_invoice_pdf(
     
     # --- Layout Construction ---
     
-    # DRAFT - INVOICE or TAX INVOICE Header
-    is_tax = invoice_type and invoice_type.lower() == "tax"
-    title_text = "<b>TAX INVOICE</b>" if is_tax else "<b>DRAFT - INVOICE</b>"
-    title_color = colors.HexColor('#1a3a5c') if is_tax else colors.black
+    # DRAFT / TAX / PROFORMA header
+    type_key = (invoice_type or "draft").strip().lower()
+    is_tax = type_key == "tax"
+    if type_key == "proforma":
+        title_text = "<b>PROFORMA INVOICE</b>"
+        title_color = colors.HexColor('#1a3a5c')
+    elif is_tax:
+        title_text = "<b>TAX INVOICE</b>"
+        title_color = colors.HexColor('#1a3a5c')
+    else:
+        title_text = "<b>DRAFT - INVOICE</b>"
+        title_color = colors.black
     title_box = Table([[Paragraph(title_text, ParagraphStyle('TitleBox', parent=styles['Heading3'], alignment=1, fontSize=11, textColor=title_color))]], colWidths=[7.5*inch])
     title_box.setStyle(TableStyle([
         ('BOX', (0,0), (-1,-1), 1, colors.black),

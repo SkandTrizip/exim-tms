@@ -7,6 +7,7 @@ let zohoBookInFlight = false;
 /** @type {'standard'|'dual_usd_inr'} */
 let customerInvoicingType = 'standard';
 let bookingCancelledForTrip = false;
+let proformaMode = false;
 let recordedInvoiceId = null;
 let zohoReceivablesEnabled = false;
 let lastZohoSyncStatus = null;
@@ -625,7 +626,89 @@ async function prepareNewAdditionalInvoiceForm() {
     updateInvoiceStatusPill();
 }
 
+function fieldDisplayValue(value) {
+    const text = (value == null ? '' : String(value)).trim();
+    return text;
+}
+
+function setFieldText(id, value, emptyDisplay = '---') {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const text = fieldDisplayValue(value);
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+        el.value = text;
+        return;
+    }
+    el.textContent = text || emptyDisplay;
+}
+
+function replaceValueWithInput(id, { type = 'text', placeholder = '' } = {}) {
+    const el = document.getElementById(id);
+    if (!el || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return el;
+    const input = document.createElement('input');
+    input.type = type;
+    input.id = id;
+    input.className = 'manual-input';
+    if (placeholder) input.placeholder = placeholder;
+    const raw = (el.textContent || '').trim();
+    input.value = (raw === '---' || raw === '-' || raw === '—') ? '' : raw;
+    el.replaceWith(input);
+    return input;
+}
+
+function isoDateFromValue(value) {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toISOString().split('T')[0];
+}
+
+function applyProformaMode() {
+    if (!proformaMode) return;
+    document.title = 'Proforma Invoice - ATLAS EXIM';
+    const back = document.getElementById('ciBackBtn');
+    if (back) back.innerHTML = '<i class="fas fa-arrow-left"></i> Back to Quotes';
+    const pill = document.getElementById('invoiceStatusPill');
+    if (pill) {
+        pill.textContent = 'Proforma';
+        pill.className = 'ci-status-pill';
+    }
+    const prefixTitle = document.getElementById('ciPrefixTitle');
+    if (prefixTitle) prefixTitle.textContent = 'BL and shipment details';
+    const chargesTitle = document.getElementById('ciChargesTitle');
+    if (chargesTitle) chargesTitle.textContent = 'Quote charges (same as tax invoice)';
+    const recordBtn = document.getElementById('recordInvoiceBtn');
+    if (recordBtn) recordBtn.hidden = true;
+    const pdfWrap = document.getElementById('pdfDropdownWrap');
+    if (pdfWrap) pdfWrap.hidden = true;
+    const proformaBtn = document.getElementById('proformaDownloadBtn');
+    if (proformaBtn) proformaBtn.hidden = false;
+    const zohoPanel = document.getElementById('zohoArSyncPanel');
+    if (zohoPanel) zohoPanel.hidden = true;
+    document.getElementById('invoice_number')?.closest('.form-row')?.setAttribute('hidden', '');
+    document.getElementById('irn_val')?.closest('.form-row')?.setAttribute('hidden', '');
+    document.getElementById('zoho_invoice_number')?.closest('.form-row')?.setAttribute('hidden', '');
+    document.getElementById('zoho_invoice_date')?.closest('.form-row')?.setAttribute('hidden', '');
+    document.getElementById('invoice_item_type')?.closest('.form-row')?.setAttribute('hidden', '');
+    const banner = document.getElementById('bookingCancelledInvoiceBanner');
+    if (banner) banner.hidden = true;
+
+    [
+        ['consignee_val', { placeholder: 'Consignee' }],
+        ['origin_val', { placeholder: 'Port of origin' }],
+        ['dest_val', { placeholder: 'Final destination' }],
+        ['vessel_val', { placeholder: 'Vessel' }],
+        ['voyage_val', { placeholder: 'Voyage' }],
+        ['etd_val', { type: 'date' }],
+        ['eta_val', { type: 'date' }],
+        ['shipper_inv_no', { placeholder: 'Shipper invoice no.' }],
+        ['master_no_val', { placeholder: 'Master / BL number' }],
+        ['customer_invoice_no', { placeholder: 'Customer invoice / SI no.' }],
+    ].forEach(([id, opts]) => replaceValueWithInput(id, opts));
+}
+
 function applyBookingCancelledInvoiceMode() {
+    if (proformaMode) return;
     const banner = document.getElementById('bookingCancelledInvoiceBanner');
     const typeEl = document.getElementById('invoice_item_type');
     if (!typeEl) return;
@@ -657,12 +740,14 @@ document.addEventListener('DOMContentLoaded', async function () {
     const presetItemType = (urlParams.get('item_type') || '').trim();
     const presetAdditionalDocId = (urlParams.get('additional_doc_id') || '').trim();
     const presetCurrencyMode = (urlParams.get('currency_mode') || '').trim().toLowerCase();
+    proformaMode = urlParams.get('proforma') === '1';
 
     if (!enquiryId) {
         alert('No enquiry ID found');
-        window.location.href = '/#finance';
+        window.location.href = proformaMode ? '/#quotes' : '/#finance';
         return;
     }
+    applyProformaMode();
 
     // Set default invoice date to today
     const today = new Date();
@@ -676,7 +761,7 @@ document.addEventListener('DOMContentLoaded', async function () {
         if (typeEl) typeEl.value = presetItemType;
     }
 
-    await loadZohoReceivablesStatus();
+    if (!proformaMode) await loadZohoReceivablesStatus();
     await fetchAllData({ presetAdditionalDocId, presetCurrencyMode });
 
     document.getElementById('invoice_date').addEventListener('change', function () {
@@ -802,8 +887,9 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
             fetch(`${CONFIG.API_URL}/api/quotes/enquiry/${enquiryId}`),
         ]);
 
+        let enquiry = null;
         if (enquiryRes.ok) {
-            const enquiry = await enquiryRes.json();
+            enquiry = await enquiryRes.json();
             document.getElementById('job_no_val').textContent = enquiry.enquiry_number;
             document.getElementById('job_date_val').textContent = new Date(enquiry.created_at).toLocaleDateString();
             const summaryJob = document.getElementById('summaryJobNo');
@@ -815,25 +901,39 @@ async function fetchAllData({ presetAdditionalDocId, presetCurrencyMode } = {}) 
             if (status) {
                 bookingCancelledForTrip = !!status.booking_cancelled_at;
                 applyBookingCancelledInvoiceMode();
-                document.getElementById('consignee_val').textContent = status.consignee || '---';
-                document.getElementById('origin_val').textContent = status.port_of_origin || '---';
-                document.getElementById('dest_val').textContent = status.final_destination || '---';
-                document.getElementById('vessel_val').textContent = status.vessel || '---';
-                document.getElementById('voyage_val').textContent = status.voyage || '---';
-                const vesselShort = [status.vessel, status.voyage].filter(Boolean).join(' / ');
+                const originPort = status.port_of_origin || enquiry?.origin || '';
+                const destPort = status.final_destination || enquiry?.destination || '';
+                const vesselName = status.vessel || enquiry?.vessel || '';
+                const voyageNo = status.voyage || enquiry?.voyage_no || '';
+                setFieldText('consignee_val', status.consignee);
+                setFieldText('origin_val', originPort);
+                setFieldText('dest_val', destPort);
+                setFieldText('vessel_val', vesselName);
+                setFieldText('voyage_val', voyageNo);
+                const vesselShort = [vesselName, voyageNo].filter(Boolean).join(' / ');
                 const summaryVessel = document.getElementById('summaryVessel');
                 if (summaryVessel) summaryVessel.textContent = vesselShort || '—';
                 const summaryOrigin = document.getElementById('summaryOrigin');
                 const summaryDest = document.getElementById('summaryDestination');
-                if (summaryOrigin) summaryOrigin.textContent = status.port_of_origin || '—';
-                if (summaryDest) summaryDest.textContent = status.final_destination || '—';
-                document.getElementById('etd_val').textContent = status.etd ? new Date(status.etd).toLocaleDateString() : '---';
-                document.getElementById('eta_val').textContent = status.eta ? new Date(status.eta).toLocaleDateString() : '---';
+                if (summaryOrigin) summaryOrigin.textContent = originPort || '—';
+                if (summaryDest) summaryDest.textContent = destPort || '—';
+                if (proformaMode) {
+                    setFieldText('etd_val', isoDateFromValue(status.etd));
+                    setFieldText('eta_val', isoDateFromValue(status.eta));
+                } else {
+                    setFieldText('etd_val', status.etd ? new Date(status.etd).toLocaleDateString() : '');
+                    setFieldText('eta_val', status.eta ? new Date(status.eta).toLocaleDateString() : '');
+                }
                 const shipperInv = (status.si_number || '').trim();
-                document.getElementById('shipper_inv_no').textContent = shipperInv || '---';
-                document.getElementById('master_no_val').textContent = status.master_number || '---';
+                setFieldText('shipper_inv_no', shipperInv);
+                setFieldText('master_no_val', status.master_number);
                 syncCustomerInvoiceFromShipper(shipperInv);
             }
+        } else if (enquiry && proformaMode) {
+            setFieldText('origin_val', enquiry.origin);
+            setFieldText('dest_val', enquiry.destination);
+            setFieldText('vessel_val', enquiry.vessel);
+            setFieldText('voyage_val', enquiry.voyage_no);
         }
 
         if (quotesRes.ok) {
@@ -1138,7 +1238,9 @@ function calculateDueDate() {
 }
 
 async function generateInvoice(type = 'draft') {
-    const invoiceNumber = effectiveInvoiceNumber() || (type === 'draft' ? 'DRAFT' : '');
+    const invoiceNumber = type === 'proforma'
+        ? 'PROFORMA'
+        : (effectiveInvoiceNumber() || (type === 'draft' ? 'DRAFT' : ''));
     const invoiceData = {
         enquiry_id: enquiryId,
         place_of_supply: document.getElementById('place_of_supply').value,
@@ -1161,7 +1263,10 @@ async function generateInvoice(type = 'draft') {
         return;
     }
 
-    if (!requireManualUsdRoe(type === 'tax' ? 'generate the tax invoice' : 'generate the draft')) {
+    const roeLabel = type === 'tax'
+        ? 'generate the tax invoice'
+        : (type === 'proforma' ? 'generate the proforma' : 'generate the draft');
+    if (!requireManualUsdRoe(roeLabel)) {
         return;
     }
 
@@ -1176,9 +1281,28 @@ async function generateInvoice(type = 'draft') {
             invoice_number: invoiceData.invoice_number,
             place_of_supply: invoiceData.place_of_supply,
             invoice_date: invoiceData.invoice_date,
-            invoice_type: type,           // 'draft' or 'tax'
+            invoice_type: type,           // 'draft', 'tax', or 'proforma'
             item_type: document.getElementById('invoice_item_type').value || 'all'
         });
+        if (type === 'proforma') {
+            const blFields = {
+                consignee: 'consignee_val',
+                port_of_origin: 'origin_val',
+                final_destination: 'dest_val',
+                vessel: 'vessel_val',
+                voyage: 'voyage_val',
+                etd: 'etd_val',
+                eta: 'eta_val',
+                master_number: 'master_no_val',
+            };
+            Object.entries(blFields).forEach(([param, id]) => {
+                const el = document.getElementById(id);
+                const val = el
+                    ? ((el.tagName === 'INPUT' ? el.value : el.textContent) || '').trim()
+                    : '';
+                if (val && val !== '---' && val !== '-') params.append(param, val);
+            });
+        }
         const pdfCurrencyMode = getSelectedCurrencyMode();
         if (pdfCurrencyMode) params.append('currency_mode', pdfCurrencyMode);
         const manualUsdRoe = getManualUsdRoe();
@@ -1195,9 +1319,9 @@ async function generateInvoice(type = 'draft') {
         window.open(pdfUrl, '_blank');
 
         if (typeof showModal === 'function') {
-            showModal('Success', 'Invoice generated successfully!', 'success');
+            showModal('Success', type === 'proforma' ? 'Proforma invoice generated.' : 'Invoice generated successfully!', 'success');
         } else {
-            alert('Invoice generated successfully!');
+            alert(type === 'proforma' ? 'Proforma invoice generated.' : 'Invoice generated successfully!');
         }
     } catch (error) {
         console.error('Error generating invoice:', error);
