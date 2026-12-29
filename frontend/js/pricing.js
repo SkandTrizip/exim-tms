@@ -517,7 +517,14 @@ function renderQuoteTabs() {
     pricingQuotes.forEach((quote, index) => {
         const tab = document.createElement('div');
         tab.className = `pricing-tab ${index === activeQuoteIndex ? 'active' : ''}`;
-        tab.innerHTML = `<span>${quote.name}</span> <button class="btn-delete-quote" style="background: none; border: none; margin-left: 8px; color: inherit; cursor: pointer; opacity: 0.6;" onclick="event.stopPropagation(); deleteQuote(${index})"><i class="fas fa-times"></i></button>`;
+        const canDeleteTab =
+            !isQuoteAcceptedStatus(quote) &&
+            pricingPageMode !== 'view' &&
+            !isConfirmMode;
+        const deleteBtn = canDeleteTab
+            ? `<button type="button" class="btn-delete-quote" aria-label="Remove draft quote" style="background: none; border: none; margin-left: 8px; color: inherit; cursor: pointer; opacity: 0.6;" onclick="event.stopPropagation(); deleteQuote(${index})"><i class="fas fa-times"></i></button>`
+            : '';
+        tab.innerHTML = `<span>${quote.name}</span> ${deleteBtn}`;
         tab.onclick = () => switchQuote(index);
         container.appendChild(tab);
     });
@@ -531,9 +538,13 @@ function switchQuote(index) {
 }
 
 function deleteQuote(index) {
+    const quote = pricingQuotes[index];
+    if (isQuoteAcceptedStatus(quote)) {
+        return showModal("Notice", "Confirmed quotes cannot be deleted.", "warning");
+    }
     if (pricingQuotes.length === 1) return showModal("Notice", "At least one quote is required.", "warning");
 
-    showModal('Confirm Delete', `Delete quote "${pricingQuotes[index].name}" ? `, 'warning', () => {
+    showModal('Confirm Delete', `Delete quote "${quote.name}" ? `, 'warning', () => {
         pricingQuotes.splice(index, 1);
         activeQuoteIndex = Math.max(0, activeQuoteIndex - 1);
         renderQuoteTabs();

@@ -11,6 +11,8 @@ from backend.services import quote_service
 from backend.services import final_quote_service
 from backend.models.enquiry import Enquiry
 from backend.utils.logger import logger
+from backend.routers.auth import require_user
+from backend.models.user import User
 
 router = APIRouter(prefix="/quotes", tags=["quotes"])
 
@@ -189,14 +191,21 @@ def get_initial_quote(quote_id: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/{quote_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_quote(quote_id: int, db: Session = Depends(get_db)):
+def delete_quote(
+    quote_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
     """
-    Delete a quote and all associated data.
-    
-    This will permanently delete the quote, all containers, and all charges.
+    Delete a draft quote. Confirmed quotes, jobs in tracking, and quotes
+    with documents or invoices cannot be deleted.
     """
     try:
-        logger.info(f"Deleting quote ID {quote_id}")
+        logger.info(
+            "Delete quote ID %s requested by %s",
+            quote_id,
+            current_user.username if current_user else "unknown",
+        )
         quote_service.delete_quote(db, quote_id)
         return None
     except HTTPException as e:

@@ -54,6 +54,18 @@ def get_current_user(
     except JWTError:
         return None
 
+def require_user(
+    current_user: Optional[User] = Depends(get_current_user),
+) -> User:
+    """Raise 401 if the caller is not logged in."""
+    if not current_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
+    return current_user
+
+
 def require_admin(
     current_user: Optional[User] = Depends(get_current_user)
 ) -> User:

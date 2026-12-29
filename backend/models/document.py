@@ -7,7 +7,8 @@ class ShipmentDocument(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     enquiry_id = Column(Integer, ForeignKey("enquiries.id", ondelete="CASCADE"), index=True)
-    quote_id = Column(Integer, ForeignKey("quotes.id", ondelete="CASCADE"), index=True)
+    # RESTRICT: never wipe shipment docs if a quote row is removed.
+    quote_id = Column(Integer, ForeignKey("quotes.id", ondelete="RESTRICT"), index=True)
     document_type = Column(String)  # bol, commercialInvoice, packingList, etc.
     file_name = Column(String)
     file_path = Column(String)

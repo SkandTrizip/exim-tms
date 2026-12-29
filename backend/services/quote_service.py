@@ -2,6 +2,9 @@ from sqlalchemy.orm import Session, joinedload
 from backend.models.quote import Quote, QuoteContainer, QuoteCharge
 from backend.models.enquiry import Enquiry
 from backend.models.shipment_status import ShipmentStatus
+from backend.models.document import ShipmentDocument
+from backend.models.invoice import Invoice
+from backend.models.final_quote import FinalQuote
 from backend.schemas.quote import QuoteCreate, QuoteUpdate
 from typing import List, Optional, Tuple
 from fastapi import HTTPException
@@ -381,14 +384,70 @@ def update_quote(db: Session, quote_id: int, quote_data: QuoteUpdate) -> Quote:
     return db_quote
 
 
+def quote_delete_block_reason(
+    *,
+    status: Optional[str],
+    enquiry_stage: Optional[int],
+    has_documents: bool,
+    has_invoices: bool,
+    has_final_quote: bool,
+) -> Optional[str]:
+    """Why this quote must not be deleted, or None if a draft may still be removed."""
+    if str(status or "").strip().lower() == "accepted":
+        return "Confirmed quotes cannot be deleted."
+    if (enquiry_stage or 1) >= 3:
+        return "Quotes cannot be deleted after the job is in tracking or operations."
+    if has_documents:
+        return "Quotes with shipment documents cannot be deleted."
+    if has_invoices:
+        return "Quotes with invoices cannot be deleted."
+    if has_final_quote:
+        return "Quotes with a final (post-SI) quote cannot be deleted."
+    return None
+
+
 def delete_quote(db: Session, quote_id: int) -> bool:
-    """Delete a quote and all related data"""
+    """Delete a draft quote. Confirmed / in-progress jobs are locked."""
     db_quote = db.query(Quote).filter(Quote.id == quote_id).first()
     if not db_quote:
         raise HTTPException(status_code=404, detail="Quote not found")
-    
+
+    enquiry = db.query(Enquiry).filter(Enquiry.id == db_quote.enquiry_id).first()
+    has_documents = (
+        db.query(ShipmentDocument.id)
+        .filter(
+            (ShipmentDocument.quote_id == quote_id)
+            | (ShipmentDocument.enquiry_id == db_quote.enquiry_id)
+        )
+        .first()
+        is not None
+    )
+    has_invoices = (
+        db.query(Invoice.id)
+        .filter(Invoice.enquiry_id == db_quote.enquiry_id)
+        .first()
+        is not None
+    )
+    has_final_quote = (
+        db.query(FinalQuote.id)
+        .filter(FinalQuote.source_quote_id == quote_id)
+        .first()
+        is not None
+    )
+    block = quote_delete_block_reason(
+        status=db_quote.status,
+        enquiry_stage=enquiry.stage if enquiry else 1,
+        has_documents=has_documents,
+        has_invoices=has_invoices,
+        has_final_quote=has_final_quote,
+    )
+    if block:
+        logger.warning("Refused delete of quote ID %s: %s", quote_id, block)
+        raise HTTPException(status_code=403, detail=block)
+
     db.delete(db_quote)
     db.commit()
+    logger.info("Deleted draft quote ID %s", quote_id)
     return True
 
 
