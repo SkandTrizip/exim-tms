@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
@@ -10,12 +10,11 @@ from backend.database import get_db
 from backend.models.user import User
 from backend.schemas.user import Token, UserLogin
 from backend.utils.logger import logger
-from backend.config import ADMIN_USERS, FINANCE_INVOICE_APPROVER_USERS
+from backend.config import ADMIN_USERS, FINANCE_INVOICE_APPROVER_USERS, SECRET_KEY
 
 router = APIRouter()
 
 # ── Config ─────────────────────────────────────────────────────────────────────
-SECRET_KEY = "exim_tms_secret_key_change_in_production"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 480  # 8 hours
 
@@ -38,11 +37,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
 
 # ── Shared auth dependencies ───────────────────────────────────────────────────
 
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db)
-) -> Optional[User]:
-    """Return the User for this token, or None if no / invalid token."""
+def _user_from_token(token: Optional[str], db: Session) -> Optional[User]:
     if not token:
         return None
     try:
@@ -53,6 +48,45 @@ def get_current_user(
         return db.query(User).filter(User.username.ilike(username)).first()
     except JWTError:
         return None
+
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db)
+) -> Optional[User]:
+    """Return the User for this token, or None if no / invalid token."""
+    return _user_from_token(token, db)
+
+
+WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+# The only writes that work without a user login.
+PUBLIC_WRITE_PATHS = frozenset({
+    "/api/auth/login",
+    "/api/auth/login-json",
+    "/api/pdf/from-html",  # checks its own X-API-Key
+})
+
+
+def require_login_for_writes(
+    request: Request,
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> None:
+    """App-wide: refuse any write without a valid login, including on new endpoints."""
+    if request.method.upper() not in WRITE_METHODS:
+        return
+    if request.url.path in PUBLIC_WRITE_PATHS:
+        return
+    user = _user_from_token(token, db)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your session has expired. Sign in again to save your changes.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    request.state.username = user.username  # read by the request log in main.py
+
 
 def require_user(
     current_user: Optional[User] = Depends(get_current_user),

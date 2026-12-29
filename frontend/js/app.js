@@ -500,7 +500,7 @@ async function fetchFinanceInvoicingTypesCache() {
     try {
         const res = await fetch(`${CONFIG.API_URL}/api/client/invoicing-types-by-enquiry`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify({ enquiry_ids: ids }),
         });
         window._financeInvoicingTypeByEnquiry = res.ok ? await res.json() : {};

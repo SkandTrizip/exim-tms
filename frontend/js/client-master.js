@@ -626,7 +626,7 @@ async function handleOriginSubmit(e) {
     try {
         const res = await fetch(`${API}/api/client/origins`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders(),
             body: JSON.stringify(payload)
         });
 

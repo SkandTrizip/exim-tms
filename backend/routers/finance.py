@@ -18,7 +18,7 @@ from backend.services.enquiry_economics_service import (
 )
 from backend.services.payee_service import resolve_payee_for_booking
 from pydantic import BaseModel
-from typing import Optional, List, Union
+from typing import List, Literal, Optional, Union
 from datetime import date, datetime
 from backend.config import ZOHO_AUTO_BOOK_BILLS, ZOHO_PAYABLES_ENABLED
 from backend.services.zoho_background import (
@@ -77,9 +77,13 @@ def record_shipping_payment(
     saved_payment = existing
     if existing:
         logger.info(
-            "Updating existing shipping payment for enquiry %s (UTRs: %s)",
+            "Updating shipping payment %s for enquiry %s: amount %s -> %s, UTRs %s -> %s",
+            existing.id,
             payment.enquiry_id,
-            ", ".join(utr_values),
+            existing.amount,
+            payment.amount,
+            existing.utr_number,
+            utr_values,
         )
         existing.utr_number = utr_values
         existing.payment_date = payment_dates
@@ -162,7 +166,7 @@ class OverheadPaymentCreate(BaseModel):
 class OverheadPaymentBook(BaseModel):
     utr_number: Optional[str] = None
     payment_date: Optional[date] = None
-    status: Optional[str] = "paid"  # booked | paid
+    status: Literal["booked", "paid"] = "paid"
 
 
 class OverheadPaymentUpdate(BaseModel):
@@ -417,15 +421,20 @@ def book_overhead_payment(
     record = db.query(OverheadPayment).filter(OverheadPayment.id == id).first()
     if not record:
         raise HTTPException(status_code=404, detail="Overhead payment not found")
+    if (record.status or "").lower() == "paid":
+        raise HTTPException(
+            status_code=403,
+            detail="This overhead is already paid, so its payment details are locked.",
+        )
     if data.utr_number is not None:
         record.utr_number = data.utr_number
     if data.payment_date is not None:
         record.payment_date = data.payment_date
-    record.status = data.status or "paid"
+    record.status = data.status
     db.commit()
     db.refresh(record)
     _resync_economics(db, record.enquiry_id)
-    if ZOHO_AUTO_BOOK_BILLS and (data.status or "paid") in ("paid", "booked"):
+    if ZOHO_AUTO_BOOK_BILLS and data.status in ("paid", "booked"):
         background_tasks.add_task(push_overhead_payment_bill_async, record.id)
     return serialize_overhead_payment(db, record)
 

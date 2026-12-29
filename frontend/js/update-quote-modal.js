@@ -1119,6 +1119,7 @@ async function persistFinalQuoteRevision(remarks) {
         if (saved?.enquiry_id && typeof CONFIG !== 'undefined' && CONFIG.API_URL) {
             fetch(`${CONFIG.API_URL}/api/enquiry/${saved.enquiry_id}/sync-economics`, {
                 method: 'POST',
+                headers: apiAuthHeaders(),
             }).catch(() => {});
         }
         if (typeof fetchDashboardAnalytics === 'function') {

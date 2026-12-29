@@ -836,7 +836,7 @@ async function savePricingData(silent = false) {
         const method = quote.id ? 'PUT' : 'POST';
         const url = quote.id ? `${CONFIG.API_URL}/api/quotes/${quote.id}` : `${CONFIG.API_URL}/api/quotes/`;
 
-        const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const response = await fetch(url, { method, headers: apiJsonHeaders(), body: JSON.stringify(body) });
         if (!response.ok) {
             const errDetail = await response.text();
             throw new Error(`Failed to save quote: ${errDetail}`);
@@ -1024,6 +1024,7 @@ async function executeFinalizeQuote(quote, remarks) {
 
         const stageRes = await fetch(`${CONFIG.API_URL}/api/enquiry/${currentEnquiry.id}/stage?stage=3`, {
             method: 'PATCH',
+            headers: apiAuthHeaders(),
         });
         if (!stageRes.ok) console.error('Failed to update enquiry stage:', await stageRes.text());
         else console.log('✅ Enquiry stage updated to 3');

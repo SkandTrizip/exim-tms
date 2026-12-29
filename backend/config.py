@@ -29,6 +29,29 @@ API_URL = os.getenv("API_URL", "")
 
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
 
+# Signs login tokens. Set SECRET_KEY in .env: the fallback is in the repo, so anyone
+# with the code could forge a login. Changing it signs everyone out once.
+_DEFAULT_SECRET_KEY = "exim_tms_secret_key_change_in_production"
+SECRET_KEY = (os.getenv("SECRET_KEY") or "").strip() or _DEFAULT_SECRET_KEY
+SECRET_KEY_IS_DEFAULT = SECRET_KEY == _DEFAULT_SECRET_KEY
+
+# Comma-separated sites allowed to call the API from a browser.
+# The TMS UI is same-origin (/api), so prod does not need CORS. Default is
+# localhost only — never "*". Set CORS_ALLOWED_ORIGINS if the API is on another host.
+_DEFAULT_CORS_ORIGINS = ",".join((
+    "http://localhost",
+    "http://localhost:8000",
+    "http://localhost:5050",
+    "http://127.0.0.1",
+    "http://127.0.0.1:8000",
+    "http://127.0.0.1:5050",
+))
+CORS_ALLOWED_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in (os.getenv("CORS_ALLOWED_ORIGINS") or _DEFAULT_CORS_ORIGINS).split(",")
+    if origin.strip()
+]
+
 # Shared HTML → PDF API (WeasyPrint). Set PDF_API_KEY in .env for external callers.
 PDF_API_KEY = os.getenv("PDF_API_KEY", "")
 PDF_MAX_HTML_BYTES = int(os.getenv("PDF_MAX_HTML_BYTES", str(1000 * 1024)))  # 1000 KB

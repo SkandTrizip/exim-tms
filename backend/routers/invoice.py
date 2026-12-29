@@ -771,7 +771,20 @@ def record_invoice_payment(invoice_id: int, payment: InvoicePayment, db: Session
     db_invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
     if not db_invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    
+
+    if db_invoice.payment_date:
+        # Finance may correct a saved receipt; keep the old values in the log.
+        logger.warning(
+            "Invoice %s payment changed: date %s -> %s, amount %s -> %s, reference %s -> %s",
+            db_invoice.invoice_number,
+            db_invoice.payment_date,
+            payment.payment_date,
+            db_invoice.received_amount,
+            payment.received_amount,
+            db_invoice.payment_reference,
+            payment.payment_reference,
+        )
+
     db_invoice.is_paid = True
     db_invoice.payment_date = payment.payment_date
     db_invoice.payment_type = payment.payment_type or "NEFT"

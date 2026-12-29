@@ -1345,6 +1345,7 @@ async function generateInvoice(type = 'draft') {
 
 function handleLogout() {
     localStorage.removeItem('user');
+    localStorage.removeItem('token');
     window.location.href = '/login';
 }
 
@@ -1450,9 +1451,7 @@ async function recordInvoice() {
     try {
         const response = await fetch(`${CONFIG.API_URL}/api/invoice/record`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(invoiceData)
         });
 

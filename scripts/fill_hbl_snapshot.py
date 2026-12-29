@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -28,12 +29,34 @@ from typing import Any
 from urllib.parse import quote
 
 
+_token: str | None = None
+
+
+def sign_in(api_url: str) -> None:
+    """Saving needs a login: set TMS_USERNAME and TMS_PASSWORD in the environment."""
+    global _token
+    username = os.getenv("TMS_USERNAME")
+    password = os.getenv("TMS_PASSWORD")
+    if not username or not password:
+        raise SystemExit("Set TMS_USERNAME and TMS_PASSWORD to save a snapshot (not needed for --dry-run).")
+    status, data = http_json(
+        "POST",
+        f"{api_url.rstrip('/')}/api/auth/login-json",
+        {"username": username, "password": password},
+    )
+    if status != 200:
+        raise SystemExit(f"Sign in failed ({status}): {data}")
+    _token = data["access_token"]
+
+
 def http_json(method: str, url: str, body: dict | None = None, timeout: int = 30) -> tuple[int, Any]:
     data = None
     headers = {"Accept": "application/json"}
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
+    if _token:
+        headers["Authorization"] = f"Bearer {_token}"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -234,6 +257,7 @@ def main() -> None:
         print(json.dumps(snapshot, indent=2, ensure_ascii=False))
         return
 
+    sign_in(args.api_url)
     result = save_snapshot(args.api_url, enquiry_id, snapshot)
     saved_at = result.get("saved_at", "?")
     print(f"OK — HBL snapshot saved for {enquiry_number} (id={enquiry_id}) at {saved_at}")

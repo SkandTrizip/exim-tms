@@ -71,14 +71,10 @@ def update_additional_invoice_document(
     if (doc.document_type or "") != "additionalInvoice":
         raise HTTPException(status_code=400, detail="Not an additional invoice document")
 
+    old_path = None
     if file and getattr(file, "filename", None):
         if doc.file_path:
             old_path = os.path.join(UPLOAD_DIR, doc.file_path)
-            if os.path.isfile(old_path):
-                try:
-                    os.remove(old_path)
-                except OSError:
-                    logger.warning("Could not remove old additional invoice file: %s", old_path)
 
         file_extension = os.path.splitext(file.filename)[1]
         MAX_FILE_SIZE = 2 * 1024 * 1024
@@ -101,9 +97,25 @@ def update_additional_invoice_document(
         doc.file_size = os.path.getsize(file_path)
         doc.mime_type = file.content_type
 
-    doc.metadata_info = metadata_info
+    incoming = metadata_info if isinstance(metadata_info, dict) else {}
+    existing = doc.metadata_info if isinstance(doc.metadata_info, dict) else {}
+    incoming_empty = not incoming.get("amount") and not incoming.get("charges")
+    existing_has_charges = bool(existing.get("amount") or existing.get("charges"))
+    if incoming_empty and existing_has_charges:
+        logger.warning(
+            "Additional invoice %s: ignored empty metadata that would wipe charges",
+            doc_id,
+        )
+    else:
+        doc.metadata_info = metadata_info
     db.commit()
     db.refresh(doc)
+    # Only once the replacement is stored: a rejected upload must not cost the original.
+    if old_path and os.path.isfile(old_path):
+        try:
+            os.remove(old_path)
+        except OSError:
+            logger.warning("Could not remove old additional invoice file: %s", old_path)
     logger.info("Updated additional invoice document id=%s enquiry_id=%s", doc.id, doc.enquiry_id)
     return doc
 
@@ -140,16 +152,17 @@ def delete_additional_invoice_document(db: Session, doc_id: int) -> int:
     for inv in invoices:
         db.delete(inv)
 
-    if doc.file_path:
-        disk_path = os.path.join(UPLOAD_DIR, doc.file_path)
-        if os.path.isfile(disk_path):
-            try:
-                os.remove(disk_path)
-            except OSError:
-                logger.warning("Could not remove additional invoice file: %s", disk_path)
+    disk_path = os.path.join(UPLOAD_DIR, doc.file_path) if doc.file_path else None
 
     db.delete(doc)
     db.commit()
+
+    # After the commit, so a failed delete never leaves a record without its file.
+    if disk_path and os.path.isfile(disk_path):
+        try:
+            os.remove(disk_path)
+        except OSError:
+            logger.warning("Could not remove additional invoice file: %s", disk_path)
     logger.info("Deleted additional invoice document id=%s enquiry_id=%s", doc_id, enquiry_id)
     return enquiry_id
 

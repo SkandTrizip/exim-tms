@@ -34,6 +34,21 @@ function isInvoicePaymentReceived(inv) {
     return !!inv.is_paid;
 }
 
+function getAuthToken() {
+    return localStorage.getItem('token') || '';
+}
+
+function apiAuthHeaders(extra) {
+    const headers = extra ? Object.assign({}, extra) : {};
+    const token = getAuthToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+}
+
+function apiJsonHeaders() {
+    return apiAuthHeaders({ 'Content-Type': 'application/json' });
+}
+
 function getSessionUsername() {
     const raw = localStorage.getItem('user') || '';
     try {

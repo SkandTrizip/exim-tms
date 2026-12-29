@@ -73,7 +73,7 @@ async function savePayment() {
     try {
         const response = await fetch(`${CONFIG.API_URL}/api/invoice/payment/${invoiceId}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(payload)
         });
 
@@ -101,5 +101,6 @@ async function savePayment() {
 
 function handleLogout() {
     localStorage.removeItem('user');
+    localStorage.removeItem('token');
     window.location.href = '/login';
 }

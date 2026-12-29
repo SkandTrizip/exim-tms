@@ -43,10 +43,14 @@ def update_shipment_status(db: Session, enquiry_id: int, status_data: dict):
         'insurance_cert': 'insurance_cert'
     }
     
+    cleared = []
     for key, field in field_mapping.items():
         if key in status_data:
             item_data = status_data[key]
-            if isinstance(item_data, dict) and item_data.get('checked'):
+            # Only an explicit {"checked": false} may clear a milestone.
+            if not isinstance(item_data, dict) or 'checked' not in item_data:
+                continue
+            if item_data.get('checked'):
                 # Convert date string to datetime if possible, otherwise use current time
                 date_str = item_data.get('date')
                 try:
@@ -63,10 +67,15 @@ def update_shipment_status(db: Session, enquiry_id: int, status_data: dict):
                     # Fallback to current time if parsing fails
                     setattr(status, field, datetime.now())
             else:
+                if getattr(status, field, None) is not None:
+                    cleared.append(f"{field} (was {getattr(status, field)})")
                 setattr(status, field, None)
                 if field == "shipping_invoice":
                     status.shipping_invoice_approved_at = None
                     status.shipping_invoice_approved_by = None
+
+    if cleared:
+        logger.warning("Enquiry %s milestones cleared: %s", enquiry_id, ", ".join(cleared))
 
     # Map extra metadata fields if provided
     metadata_fields = [

@@ -189,6 +189,9 @@ def get_all_client_masters(db: Session = Depends(get_db)):
 
 # ── Create endpoints ───────────────────────────────────────────────────────────
 
+_VERIFICATION_FIELDS = ("status", "submitted_by", "verified_by", "verified_at")
+
+
 @router.post("/origins", status_code=status.HTTP_201_CREATED)
 def create_client_origin(data: ClientOriginCreate, db: Session = Depends(get_db)):
     existing = db.query(ClientOrigin).filter(
@@ -285,6 +288,9 @@ def save_client_company(data: ClientCompanySave, db: Session = Depends(get_db)):
     master_in.pop("pan_doc_path", None)
     master_in.pop("iec_doc_path", None)
     master_in.pop("origin_id", None)
+    for key in _VERIFICATION_FIELDS:
+        master_in.pop(key, None)
+    master_in["status"] = "pending"  # new and edited clients go back for verification
 
     client_code = (master_in.get("client_code") or "").strip()
     client_name = (master_in.get("client_name") or unique_name).strip()
@@ -371,6 +377,9 @@ def create_client_master(data: ClientMasterCreate, db: Session = Depends(get_db)
     payload.pop("gst_doc_path", None)
     payload.pop("pan_doc_path", None)
     payload.pop("iec_doc_path", None)
+    for key in _VERIFICATION_FIELDS:
+        payload.pop(key, None)
+    payload["status"] = "pending"
     master = ClientMaster(**payload)
     db.add(master)
     db.commit()
@@ -388,6 +397,8 @@ def update_client_master(id: int, data: ClientMasterCreate, db: Session = Depend
     update_data.pop("gst_doc_path", None)
     update_data.pop("pan_doc_path", None)
     update_data.pop("iec_doc_path", None)
+    for key in _VERIFICATION_FIELDS:  # changes only via verify / reject
+        update_data.pop(key, None)
     for key, value in update_data.items():
         setattr(master, key, value)
         

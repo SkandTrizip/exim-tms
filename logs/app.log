@@ -34,3 +34,17 @@
 2026-12-18 15:24:52,747 - exim_tms - INFO - Reconciled overhead payment id=7 from final quote plan id=1 enquiry=99 amount=2500
 2026-12-18 16:27:14,436 - exim_tms - INFO - Reconciled overhead payment id=7 from final quote plan id=1 enquiry=99 amount=2500
 2026-12-18 16:27:14,436 - exim_tms - INFO - Propagated overhead master id=9 to payment id=3 enquiry=42 amount=4500
+2026-12-29 15:52:30,968 - exim_tms - WARNING - Failed JSON login for: a
+2026-12-29 15:52:30,982 - exim_tms - INFO - Updating existing shipment status for enquiry ID 1
+2026-12-29 15:52:30,982 - exim_tms - INFO - Successfully processed shipment status for enquiry ID 1
+2026-12-29 15:52:30,983 - exim_tms - INFO - Updating existing shipment status for enquiry ID 1
+2026-12-29 15:52:30,983 - exim_tms - INFO - Successfully processed shipment status for enquiry ID 1
+2026-12-29 15:52:30,984 - exim_tms - INFO - Updating existing shipment status for enquiry ID 1
+2026-12-29 15:52:30,984 - exim_tms - INFO - Successfully processed shipment status for enquiry ID 1
+2026-12-29 15:52:30,984 - exim_tms - INFO - Updating existing shipment status for enquiry ID 1
+2026-12-29 15:52:30,984 - exim_tms - WARNING - Enquiry 1 milestones cleared: stuffing_done (was set)
+2026-12-29 15:52:30,984 - exim_tms - INFO - Successfully processed shipment status for enquiry ID 1
+2026-12-29 15:52:30,989 - exim_tms - INFO - Updated additional invoice document id=1 enquiry_id=None
+2026-12-29 15:52:30,989 - exim_tms - WARNING - Additional invoice 1: ignored empty metadata that would wipe charges
+2026-12-29 15:52:30,989 - exim_tms - INFO - Updated additional invoice document id=1 enquiry_id=None
+2026-12-29 15:52:30,991 - exim_tms - INFO - Updated enquiry ID 1

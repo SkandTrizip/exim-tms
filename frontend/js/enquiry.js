@@ -746,7 +746,7 @@ async function saveEnquiry() {
     try {
         const response = await fetch(url, {
             method: isUpdate ? 'PUT' : 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(enquiryData)
         });
 
@@ -1282,7 +1282,7 @@ async function saveHblFields() {
     try {
         const response = await fetch(`${CONFIG.API_URL}/api/enquiry/${currentEnquiry.id}/hbl-fields`, {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(payload)
         });
         if (response.ok) {

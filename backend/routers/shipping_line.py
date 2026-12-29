@@ -132,6 +132,8 @@ def update_shipping_line(
     if not sl:
         raise HTTPException(status_code=404, detail="Shipping Line not found")
     for key, value in data.model_dump(exclude_unset=True).items():
+        if key in ("status", "submitted_by"):  # status changes only via verify / reject
+            continue
         setattr(sl, key, value)
     db.commit()
     db.refresh(sl)

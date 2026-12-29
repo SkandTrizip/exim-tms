@@ -1253,7 +1253,7 @@ async function submitQuickPayment() {
     try {
         const res = await fetch(`${CONFIG.API_URL}/api/finance/shipping-payment`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(payload)
         });
 
@@ -1303,7 +1303,7 @@ async function submitFinancialPayment() {
     try {
         const res = await fetch(`${CONFIG.API_URL}/api/finance/shipping-payment`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(payload)
         });
 
@@ -1367,5 +1367,6 @@ function handleFileUpload(input, fileNameId) {
 
 function handleLogout() {
     localStorage.removeItem('user');
+    localStorage.removeItem('token');
     window.location.href = '/login';
 }

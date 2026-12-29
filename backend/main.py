@@ -1,7 +1,7 @@
 import sys
 import os
 import time
-from fastapi import FastAPI, Response
+from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -23,7 +23,10 @@ from backend.config import (
     API_URL,
     ADMIN_USERS,
     INVOICE_BOOKER_USERS,
+    CORS_ALLOWED_ORIGINS,
+    SECRET_KEY_IS_DEFAULT,
 )
+from backend.routers.auth import WRITE_METHODS, require_login_for_writes
 from backend.utils.logger import logger
 import json
 
@@ -195,11 +198,15 @@ app = FastAPI(
     docs_url="/docs" if _enable_api_docs else None,
     redoc_url="/redoc" if _enable_api_docs else None,
     openapi_url="/openapi.json" if _enable_api_docs else None,
+    # Covers every route, so a new endpoint cannot be left open by accident.
+    dependencies=[Depends(require_login_for_writes)],
 )
 
 logger.info("Starting Exim TMS API Application...")
 if not _enable_api_docs:
     logger.info("API docs disabled (set ENABLE_API_DOCS=true to expose /docs)")
+if SECRET_KEY_IS_DEFAULT:
+    logger.warning("SECRET_KEY is not set in .env: login tokens use the key in the repo and can be forged")
 
 
 @app.on_event("startup")
@@ -228,6 +235,16 @@ def _is_textual_content_type(content_type: str | None) -> bool:
         or "application/x-www-form-urlencoded" in ct
     )
 
+def _caller_for_log(request) -> str:
+    """Who sent a write. Headers come from the caller, so treat them as a hint, not proof."""
+    headers = request.headers
+    return "user=%s forwarded_for=%s agent=%r" % (
+        getattr(request.state, "username", None) or "-",
+        (headers.get("x-forwarded-for") or headers.get("x-real-ip") or "-")[:100],
+        (headers.get("user-agent") or "-")[:120],
+    )
+
+
 @app.middleware("http")
 async def log_http_traffic(request, call_next):
     start = time.perf_counter()
@@ -235,6 +252,7 @@ async def log_http_traffic(request, call_next):
     method = request.method.upper()
     client = getattr(request, "client", None)
     client_ip = getattr(client, "host", None)
+    request.state.username = None
 
     # Only log request/response bodies for invoice record endpoint
     log_body = (method == "POST" and path == "/api/invoice/record")
@@ -267,6 +285,9 @@ async def log_http_traffic(request, call_next):
     elapsed_ms = int((time.perf_counter() - start) * 1000)
     status = getattr(response, "status_code", None)
     content_type = response.headers.get("content-type")
+
+    if method in WRITE_METHODS:
+        client_ip = f"{client_ip} {_caller_for_log(request)}"
 
     if not log_body:
         logger.info("HTTP %s %s -> %s (%sms) client=%s", method, path, status, elapsed_ms, client_ip)
@@ -304,7 +325,7 @@ async def log_http_traffic(request, call_next):
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, replace with specific origins
+    allow_origins=CORS_ALLOWED_ORIGINS,
     # NOTE: `allow_credentials=True` cannot be used with wildcard origins ("*").
     # Browsers will reject such responses, causing `fetch()` to fail with
     # "TypeError: Failed to fetch" even when the server responds.
@@ -342,7 +363,6 @@ async def root():
 async def favicon():
     return Response(status_code=204)
 
-@app.get("/api/debug-routes")
 async def debug_routes():
     routes = []
     for route in app.routes:
@@ -353,6 +373,10 @@ async def debug_routes():
         })
     return routes
 
+# Lists every endpoint, so it is only on when the API docs are.
+if _enable_api_docs:
+    app.add_api_route("/api/debug-routes", debug_routes, methods=["GET"])
+
 # Serve uploads directory (configured in backend/config.py)
 if not os.path.exists(UPLOAD_DIR):
     os.makedirs(UPLOAD_DIR, exist_ok=True)
@@ -361,6 +385,8 @@ app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
 _config_js_cache: dict = {"content": None, "expires_at": 0.0}
 _CONFIG_JS_TTL_SECONDS = 300
+# A stale copy in the browser would miss the sign-in handling in auth-fetch.js.
+_CONFIG_JS_HEADERS = {"Cache-Control": "no-cache"}
 
 
 def _build_config_js() -> str:
@@ -389,11 +415,15 @@ def _build_config_js() -> str:
         db.close()
 
     api_base_js = json.dumps(API_URL if API_URL else "")
+    # Shipped with config.js because every page that calls the API already loads it.
+    with open(os.path.join(frontend_path, "js", "auth-fetch.js"), encoding="utf-8") as f:
+        auth_fetch_js = f.read()
     return f"""
 const CONFIG = {json.dumps(config_dict)};
 CONFIG.API_URL = {api_base_js};
 CONFIG.adminUsers = {json.dumps(ADMIN_USERS)};
 CONFIG.invoiceBookerUsers = {json.dumps(INVOICE_BOOKER_USERS)};
+{auth_fetch_js}
 """
 
 
@@ -403,12 +433,12 @@ def serve_config_js():
     now = time.time()
     cached = _config_js_cache.get("content")
     if cached and now < _config_js_cache.get("expires_at", 0):
-        return Response(content=cached, media_type="application/javascript")
+        return Response(content=cached, media_type="application/javascript", headers=_CONFIG_JS_HEADERS)
 
     js_content = _build_config_js()
     _config_js_cache["content"] = js_content
     _config_js_cache["expires_at"] = now + _CONFIG_JS_TTL_SECONDS
-    return Response(content=js_content, media_type="application/javascript")
+    return Response(content=js_content, media_type="application/javascript", headers=_CONFIG_JS_HEADERS)
 
 # Serve explicit frontend pages without .html
 from fastapi import Request

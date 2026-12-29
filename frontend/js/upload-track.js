@@ -1111,8 +1111,34 @@ function getChecklistState() {
 /**
  * Save the current state of all checkboxes and dates to localStorage and Backend
  */
+// Every save sends the whole checklist, so saving before the server's copy has
+// loaded would clear milestones that are already done.
+let checklistLoadedFromServer = false;
+
+function setTrackingSaveError(message) {
+    let banner = document.getElementById('trackingSaveError');
+    if (!message) {
+        banner?.remove();
+        return;
+    }
+    if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'trackingSaveError';
+        banner.setAttribute('role', 'alert');
+        banner.style.cssText = 'position:sticky;top:0;z-index:20;margin-bottom:16px;padding:14px 16px;border-radius:8px;background:#fee2e2;color:#991b1b;font-weight:600;';
+        const host = document.querySelector('.upload-track-container') || document.getElementById('mainContent') || document.body;
+        host.prepend(banner);
+    }
+    banner.textContent = message;
+}
+
+/** Returns false when the checklist could not be saved. */
 async function saveChecklistState() {
-    if (!currentEnquiryData?.id || !trackingQuoteConfirmed || trackingBookingCancelled) return;
+    if (!currentEnquiryData?.id || !trackingQuoteConfirmed || trackingBookingCancelled) return true;
+    if (!checklistLoadedFromServer) {
+        setTrackingSaveError('Not saved: the saved checklist has not loaded. Reload the page, then make your change again.');
+        return false;
+    }
 
     const state = getChecklistState();
     localStorage.setItem(`checklist_${currentEnquiryData.id}`, JSON.stringify(state));
@@ -1121,18 +1147,25 @@ async function saveChecklistState() {
     try {
         const response = await fetch(`${CONFIG.API_URL}/api/tracking/status/${currentEnquiryData.id}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(state)
         });
         if (response.ok) {
             console.log('✅ Checklist state synced with backend');
+            setTrackingSaveError('');
             if (state.sob?.checked && typeof notifyTrackingParentRefresh === 'function') {
                 notifyTrackingParentRefresh({ moveToCompleted: true });
             }
+            return true;
         }
+        const err = await response.json().catch(() => ({}));
+        const reason = typeof err.detail === 'string' ? err.detail : 'The server refused the change.';
+        setTrackingSaveError(`Last change not saved. ${reason}`);
     } catch (e) {
         console.error('❌ Failed to sync checklist state with backend:', e);
+        setTrackingSaveError('Last change not saved. Check your connection, then make the change again.');
     }
+    return false;
 }
 
 /**
@@ -1146,6 +1179,7 @@ async function loadChecklistState() {
         const response = await fetch(`${CONFIG.API_URL}/api/tracking/status/${currentEnquiryData.id}`);
         if (response.ok) {
             const backendStatus = await response.json();
+            checklistLoadedFromServer = true;
             if (backendStatus) {
                 applyChecklistState(backendStatus, true);
                 updateBookingCancelledPanel(backendStatus);
@@ -1502,7 +1536,10 @@ async function saveTracking() {
     }
 
     // Persist checklist/metadata (container no., BL fields, SI number) before file upload
-    await saveChecklistState();
+    if (!(await saveChecklistState())) {
+        showModal('Tracking not saved', 'The checklist could not be saved, so no files were uploaded. See the message at the top of the page, then try again.', 'error');
+        return;
+    }
 
     const trackingData = {
         enquiry_id: currentEnquiryData.id,
@@ -1528,6 +1565,7 @@ async function saveTracking() {
         // TODO: Replace with actual backend endpoint
         const response = await fetch(`${CONFIG.API_URL}/api/tracking/`, {
             method: 'POST',
+            headers: apiAuthHeaders(),
             body: formData
         });
 
@@ -1593,7 +1631,7 @@ async function submitAdditionalCharge() {
     try {
         const res = await fetch(`${CONFIG.API_URL}/api/finance/shipping-payment`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(payload)
         });
 
@@ -1766,6 +1804,7 @@ async function saveAdditionalInvoiceDetails() {
             : `${CONFIG.API_URL}/api/tracking/upload-single`;
         const res = await fetch(url, {
             method: isEdit ? 'PATCH' : 'POST',
+            headers: apiAuthHeaders(),
             body: formData,
         });
 
@@ -1866,7 +1905,7 @@ async function saveCancelledRouteDetails() {
     try {
         const response = await fetch(`${CONFIG.API_URL}/api/tracking/status/${currentEnquiryData.id}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify(payload),
         });
         if (!response.ok) {

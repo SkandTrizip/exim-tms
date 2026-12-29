@@ -1,3 +1,7 @@
+from unittest.mock import MagicMock
+
+from backend.models.enquiry import Enquiry
+from backend.services.enquiry_service import update_enquiry_logic
 from backend.services.quote_service import quote_delete_block_reason
 from backend.services.final_quote_overhead_service import overhead_payment_is_editable
 
@@ -82,7 +86,11 @@ class TestDestructiveLocks:
         assert overhead_payment_is_editable(Row()) is False
 
     def test_enquiry_update_drops_is_void(self):
-        data = {"client_name": "Acme", "is_void": True, "stage": 3}
-        cleaned = {k: v for k, v in data.items() if k != "is_void"}
-        assert "is_void" not in cleaned
-        assert cleaned["stage"] == 3
+        enquiry = Enquiry(client_name="Old", is_void=False, stage=3)
+        db = MagicMock()
+        db.query.return_value.filter.return_value.first.return_value = enquiry
+
+        update_enquiry_logic(db, 1, {"client_name": "Acme", "is_void": True})
+
+        assert enquiry.client_name == "Acme"
+        assert enquiry.is_void is False

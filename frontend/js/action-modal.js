@@ -460,7 +460,7 @@ async function saveSaleFromModal() {
 
     const res = await fetch(`${CONFIG.API_URL}/api/enquiry/${enquiryId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: apiJsonHeaders(),
         body: JSON.stringify(payload)
     });
 

@@ -2,12 +2,14 @@ from datetime import datetime
 import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.services.enquiry_service import (
     create_enquiry_logic,
     get_all_enquiries,
+    save_enquiry_form,
+    stage_change_block_reason,
     update_enquiry_logic,
     get_enquiry_by_id,
     get_next_enquiry_number,
@@ -26,7 +28,8 @@ def create_enquiry(enquiry_data: EnquiryCreate, db: Session = Depends(get_db)):
 @router.put("/{enquiry_id}", response_model=Enquiry)
 def update_enquiry(enquiry_id: int, enquiry_data: EnquiryCreate, db: Session = Depends(get_db)):
     logger.info(f"Received update request for enquiry {enquiry_id}")
-    updated = update_enquiry_logic(db, enquiry_id, enquiry_data.model_dump())
+    # exclude_unset: a field the caller did not send must not be blanked.
+    updated = save_enquiry_form(db, enquiry_id, enquiry_data.model_dump(exclude_unset=True))
     if not updated:
         logger.warning(f"Enquiry {enquiry_id} not found for update")
         raise HTTPException(status_code=404, detail="Enquiry not found")
@@ -290,7 +293,17 @@ def update_hbl_fields(enquiry_id: int, payload: dict, db: Session = Depends(get_
     return {"status": "ok", "id": enq.id}
 
 @router.patch("/{enquiry_id}/stage", response_model=Enquiry)
-def update_enquiry_stage(enquiry_id: int, stage: int, db: Session = Depends(get_db)):
+def update_enquiry_stage(
+    enquiry_id: int,
+    stage: int = Query(..., ge=1),
+    db: Session = Depends(get_db),
+):
+    enquiry = get_enquiry_by_id(db, enquiry_id)
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    blocked = stage_change_block_reason(enquiry.stage, stage)
+    if blocked:
+        raise HTTPException(status_code=403, detail=blocked)
     if stage >= 3:
         from backend.services.quote_service import enquiry_has_accepted_quote
         if not enquiry_has_accepted_quote(db, enquiry_id):

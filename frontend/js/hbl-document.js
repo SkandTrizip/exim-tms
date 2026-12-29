@@ -203,7 +203,7 @@ async function saveDocumentToServer(options = {}) {
         const snapshot = collectSnapshot();
         const res = await fetch(`${CONFIG.API_URL}/api/enquiry/hbl-document/${currentEnquiryId}/snapshot`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiJsonHeaders(),
             body: JSON.stringify({ snapshot }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
