@@ -416,8 +416,14 @@ def _build_config_js() -> str:
 
     api_base_js = json.dumps(API_URL if API_URL else "")
     # Shipped with config.js because every page that calls the API already loads it.
-    with open(os.path.join(frontend_path, "js", "auth-fetch.js"), encoding="utf-8") as f:
-        auth_fetch_js = f.read()
+    frontend_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
+    auth_fetch_path = os.path.join(frontend_dir, "js", "auth-fetch.js")
+    try:
+        with open(auth_fetch_path, encoding="utf-8") as f:
+            auth_fetch_js = f.read()
+    except OSError:
+        logger.error("auth-fetch.js missing at %s; serving CONFIG without fetch wrapper", auth_fetch_path)
+        auth_fetch_js = ""
     return f"""
 const CONFIG = {json.dumps(config_dict)};
 CONFIG.API_URL = {api_base_js};
@@ -435,7 +441,15 @@ def serve_config_js():
     if cached and now < _config_js_cache.get("expires_at", 0):
         return Response(content=cached, media_type="application/javascript", headers=_CONFIG_JS_HEADERS)
 
-    js_content = _build_config_js()
+    try:
+        js_content = _build_config_js()
+    except Exception:
+        logger.exception("config.js failed; serving a same-origin fallback so the UI can load")
+        return Response(
+            content='const CONFIG = {}; CONFIG.API_URL = "";\n',
+            media_type="application/javascript",
+            headers=_CONFIG_JS_HEADERS,
+        )
     _config_js_cache["content"] = js_content
     _config_js_cache["expires_at"] = now + _CONFIG_JS_TTL_SECONDS
     return Response(content=js_content, media_type="application/javascript", headers=_CONFIG_JS_HEADERS)

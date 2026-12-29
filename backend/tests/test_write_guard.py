@@ -166,3 +166,12 @@ class TestCors:
         text = (Path(__file__).resolve().parents[1] / "config.py").read_text()
         assert 'or "*"' not in text
         assert "_DEFAULT_CORS_ORIGINS" in text
+
+
+class TestConfigJs:
+    def test_auth_fetch_file_exists(self):
+        root = Path(__file__).resolve().parents[2]
+        assert (root / "frontend" / "js" / "auth-fetch.js").is_file()
+        main = (root / "backend" / "main.py").read_text()
+        assert "auth-fetch.js" in main
+        assert "OSError" in main
