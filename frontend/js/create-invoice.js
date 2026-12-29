@@ -665,6 +665,7 @@ function isoDateFromValue(value) {
 
 function applyProformaMode() {
     if (!proformaMode) return;
+    document.body.classList.add('is-proforma');
     document.title = 'Proforma Invoice - ATLAS EXIM';
     const back = document.getElementById('ciBackBtn');
     if (back) back.innerHTML = '<i class="fas fa-arrow-left"></i> Back to Quotes';
@@ -678,11 +679,20 @@ function applyProformaMode() {
     const chargesTitle = document.getElementById('ciChargesTitle');
     if (chargesTitle) chargesTitle.textContent = 'Quote charges (same as tax invoice)';
     const recordBtn = document.getElementById('recordInvoiceBtn');
-    if (recordBtn) recordBtn.hidden = true;
+    if (recordBtn) {
+        recordBtn.hidden = true;
+        recordBtn.style.display = 'none';
+    }
     const pdfWrap = document.getElementById('pdfDropdownWrap');
-    if (pdfWrap) pdfWrap.hidden = true;
+    if (pdfWrap) {
+        pdfWrap.hidden = true;
+        pdfWrap.style.display = 'none';
+    }
     const proformaBtn = document.getElementById('proformaDownloadBtn');
-    if (proformaBtn) proformaBtn.hidden = false;
+    if (proformaBtn) {
+        proformaBtn.hidden = false;
+        proformaBtn.style.display = '';
+    }
     const zohoPanel = document.getElementById('zohoArSyncPanel');
     if (zohoPanel) zohoPanel.hidden = true;
     document.getElementById('invoice_number')?.closest('.form-row')?.setAttribute('hidden', '');

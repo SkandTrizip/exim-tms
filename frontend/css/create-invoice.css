@@ -1,5 +1,11 @@
 /* Create Invoice — summary, prefix, inputs, Zoho booking preview */
 
+/* Quotes-only proforma: hide Finance record / draft-tax PDF. */
+body.create-invoice-page.is-proforma #recordInvoiceBtn,
+body.create-invoice-page.is-proforma #pdfDropdownWrap {
+    display: none !important;
+}
+
 body.create-invoice-page main .container {
     max-width: min(1440px, calc(100vw - 48px));
 }
