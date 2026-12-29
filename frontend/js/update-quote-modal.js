@@ -1102,9 +1102,13 @@ async function persistFinalQuoteRevision(remarks) {
     }
 
     try {
+        const token = localStorage.getItem('token') || '';
         const res = await fetch(`${CONFIG.API_URL}/api/quotes/${uqState.quoteId}/final-revision`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
             body: JSON.stringify(payload),
         });
         if (!res.ok) {

@@ -546,6 +546,14 @@ def update_quote_status(
     if not db_quote:
         raise HTTPException(status_code=404, detail="Quote not found")
 
+    current = str(db_quote.status or "").strip().lower()
+    incoming = str(status or "").strip().lower()
+    if current == "accepted" and incoming != "accepted":
+        raise HTTPException(
+            status_code=403,
+            detail="Confirmed quotes cannot have their status changed.",
+        )
+
     if status == "accepted":
         if remarks_reason:
             try:

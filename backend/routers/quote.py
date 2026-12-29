@@ -121,6 +121,7 @@ def update_quote_status(
     status_value: Optional[str] = Query(None, alias="status"),
     body: Optional[QuoteStatusUpdate] = Body(None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
 ):
     """
     Update only the status of a quote.
@@ -140,6 +141,12 @@ def update_quote_status(
     remarks_reason = body.remarks_reason if body else None
     remarks_other = body.remarks_other if body else None
 
+    logger.info(
+        "Quote %s status -> %s by %s",
+        quote_id,
+        new_status,
+        current_user.username,
+    )
     return quote_service.update_quote_status(
         db, quote_id, new_status, remarks_reason, remarks_other
     )
@@ -150,13 +157,18 @@ def update_final_revision(
     quote_id: int,
     quote_data: FinalQuoteUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
 ):
     """
     Update final quote charge lines (final_quotes tables) after SI is submitted.
     The source quote (initial confirmed rates) is never modified.
     """
     try:
-        logger.info(f"Final quote revision for source quote ID {quote_id}")
+        logger.info(
+            "Final quote revision for source quote ID %s by %s",
+            quote_id,
+            current_user.username,
+        )
         return final_quote_service.update_final_revision(db, quote_id, quote_data)
     except HTTPException as e:
         raise e

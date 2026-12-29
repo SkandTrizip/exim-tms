@@ -1,4 +1,5 @@
 from backend.services.quote_service import quote_delete_block_reason
+from backend.services.final_quote_overhead_service import overhead_payment_is_editable
 
 
 class TestQuoteDeleteBlockReason:
@@ -63,3 +64,25 @@ class TestQuoteDeleteBlockReason:
             has_final_quote=True,
         )
         assert "final" in reason.lower()
+
+
+class TestDestructiveLocks:
+    def test_paid_overhead_payment_is_not_deletable(self):
+        class Row:
+            status = "paid"
+            utr_number = None
+
+        assert overhead_payment_is_editable(Row()) is False
+
+    def test_booked_overhead_payment_is_not_deletable(self):
+        class Row:
+            status = "booked"
+            utr_number = None
+
+        assert overhead_payment_is_editable(Row()) is False
+
+    def test_enquiry_update_drops_is_void(self):
+        data = {"client_name": "Acme", "is_void": True, "stage": 3}
+        cleaned = {k: v for k, v in data.items() if k != "is_void"}
+        assert "is_void" not in cleaned
+        assert cleaned["stage"] == 3

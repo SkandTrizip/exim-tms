@@ -5,6 +5,8 @@ import os, shutil, uuid, datetime
 
 from backend.database import get_db
 from backend.models.shipping_line import ShippingLine
+from backend.models.quote import Quote
+from backend.models.final_quote import FinalQuote
 from backend.schemas.shipping_line import (
     ShippingLine as ShippingLineSchema,
     ShippingLineCreate,
@@ -136,10 +138,23 @@ def update_shipping_line(
     return sl
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_shipping_line(id: int, db: Session = Depends(get_db)):
+def delete_shipping_line(
+    id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
     sl = db.query(ShippingLine).filter(ShippingLine.id == id).first()
     if not sl:
         raise HTTPException(status_code=404, detail="Shipping Line not found")
+    name = (sl.shipping_line_name or "").strip()
+    if name and (
+        db.query(Quote.id).filter(Quote.shipping_line == name).first()
+        or db.query(FinalQuote.id).filter(FinalQuote.shipping_line == name).first()
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="This shipping line is used on a quote and cannot be deleted.",
+        )
     db.delete(sl)
     db.commit()
 

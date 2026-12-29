@@ -58,6 +58,9 @@ def update_enquiry_logic(db: Session, enquiry_id: int, data: dict):
     old_count = enquiry.container_count
     new_count = data["container_count"] if "container_count" in data else old_count
 
+    # Voiding is admin-only via PATCH /enquiry/{id}/void — never via a normal save.
+    data = {k: v for k, v in data.items() if k != "is_void"}
+
     for key, value in data.items():
         setattr(enquiry, key, value)
 

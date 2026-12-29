@@ -183,13 +183,23 @@ with engine.connect() as _conn:
     except ProgrammingError:
         logger.info("Shipping invoice approval backfill skipped")
 
+_enable_api_docs = os.getenv("ENABLE_API_DOCS", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 app = FastAPI(
     title="Exim TMS API",
     description="Backend API for Exim Transport Management System",
     version="1.0.0",
+    docs_url="/docs" if _enable_api_docs else None,
+    redoc_url="/redoc" if _enable_api_docs else None,
+    openapi_url="/openapi.json" if _enable_api_docs else None,
 )
 
 logger.info("Starting Exim TMS API Application...")
+if not _enable_api_docs:
+    logger.info("API docs disabled (set ENABLE_API_DOCS=true to expose /docs)")
 
 
 @app.on_event("startup")

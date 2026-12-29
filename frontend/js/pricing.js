@@ -995,11 +995,15 @@ async function executeFinalizeQuote(quote, remarks) {
             throw new Error('Quote was saved without an ID, so it could not be marked accepted.');
         }
 
+        const token = localStorage.getItem('token') || '';
         const statusRes = await fetch(
             `${CONFIG.API_URL}/api/quotes/${quote.id}/status?status=accepted`,
             {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
                 body: JSON.stringify({
                     status: 'accepted',
                     remarks_reason: remarks?.remarks_reason || null,

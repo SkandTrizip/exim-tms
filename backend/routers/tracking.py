@@ -6,7 +6,7 @@ import datetime
 from backend.database import get_db
 from backend.models.shipment_status import ShipmentStatus
 from backend.models.user import User
-from backend.routers.auth import require_finance_invoice_approver
+from backend.routers.auth import require_finance_invoice_approver, require_user
 from backend.services import document_service, status_service
 from backend.services.enquiry_economics_service import sync_enquiry_economics
 from backend.schemas.document import ShipmentDocument
@@ -322,8 +322,17 @@ def update_additional_invoice(
 
 
 @router.delete("/additional-invoice/{doc_id}")
-def delete_additional_invoice(doc_id: int, db: Session = Depends(get_db)):
+def delete_additional_invoice(
+    doc_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
     """Remove an uploaded additional invoice if it has not been tax-invoiced."""
+    logger.info(
+        "Delete additional invoice %s requested by %s",
+        doc_id,
+        current_user.username,
+    )
     enquiry_id = document_service.delete_additional_invoice_document(db, doc_id)
     sync_enquiry_economics(db, enquiry_id, commit=True)
     return {"ok": True, "enquiry_id": enquiry_id}

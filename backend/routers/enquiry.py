@@ -14,7 +14,7 @@ from backend.services.enquiry_service import (
 )
 from backend.schemas.enquiry import EnquiryCreate, Enquiry
 from backend.utils.logger import logger
-from backend.routers.auth import require_admin
+from backend.routers.auth import require_admin, require_user
 from backend.models.user import User
 
 router = APIRouter()
@@ -376,7 +376,11 @@ def resync_enquiry_economics_by_number(
 
 
 @router.patch("/{enquiry_id}/booking-cancelled")
-def toggle_booking_cancelled(enquiry_id: int, db: Session = Depends(get_db)):
+def toggle_booking_cancelled(
+    enquiry_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
     """
     Toggle booking cancelled for an operational trip.
     Quote/additional freight cost and revenue are excluded from economics;
@@ -385,6 +389,11 @@ def toggle_booking_cancelled(enquiry_id: int, db: Session = Depends(get_db)):
     from backend.services import status_service
 
     try:
+        logger.info(
+            "Booking-cancelled toggle enquiry %s by %s",
+            enquiry_id,
+            current_user.username,
+        )
         status = status_service.toggle_booking_cancelled(db, enquiry_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

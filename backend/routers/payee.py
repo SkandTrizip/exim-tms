@@ -110,9 +110,24 @@ def update_payee(id: int, data: PayeeUpdate, db: Session = Depends(get_db)):
     return payee
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_payee(id: int, db: Session = Depends(get_db)):
+def delete_payee(
+    id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
     payee = db.query(Payee).filter(Payee.id == id).first()
     if not payee:
         raise HTTPException(status_code=404, detail="Payee not found")
+    from backend.models.finance import OverheadPayment
+    from backend.models.final_quote_overhead import FinalQuoteOverhead
+
+    if (
+        db.query(OverheadPayment.id).filter(OverheadPayment.payee_id == id).first()
+        or db.query(FinalQuoteOverhead.id).filter(FinalQuoteOverhead.payee_id == id).first()
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="This payee is used on a shipment and cannot be deleted.",
+        )
     db.delete(payee)
     db.commit()

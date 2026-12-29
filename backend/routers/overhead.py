@@ -132,9 +132,24 @@ def update_overhead(id: int, data: OverheadUpdate, db: Session = Depends(get_db)
     return ov
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_overhead(id: int, db: Session = Depends(get_db)):
+def delete_overhead(
+    id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
     ov = db.query(Overhead).filter(Overhead.id == id).first()
     if not ov:
         raise HTTPException(status_code=404, detail="Overhead not found")
+    from backend.models.finance import OverheadPayment
+    from backend.models.final_quote_overhead import FinalQuoteOverhead
+
+    if (
+        db.query(OverheadPayment.id).filter(OverheadPayment.overhead_id == id).first()
+        or db.query(FinalQuoteOverhead.id).filter(FinalQuoteOverhead.overhead_id == id).first()
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="This overhead is used on a shipment and cannot be deleted.",
+        )
     db.delete(ov)
     db.commit()

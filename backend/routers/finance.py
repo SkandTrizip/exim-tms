@@ -1,4 +1,6 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from backend.routers.auth import require_user
+from backend.models.user import User
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models.finance import ShippingPayment, OverheadPayment
@@ -429,12 +431,27 @@ def book_overhead_payment(
 
 
 @router.delete("/overhead-payment/{id}")
-def delete_overhead_payment(id: int, db: Session = Depends(get_db)):
+def delete_overhead_payment(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
     record = db.query(OverheadPayment).filter(OverheadPayment.id == id).first()
     if not record:
         raise HTTPException(status_code=404, detail="Overhead payment not found")
+    if not overhead_payment_is_editable(record):
+        raise HTTPException(
+            status_code=403,
+            detail="Cannot delete this overhead — it is already booked or paid.",
+        )
     enquiry_id = record.enquiry_id
     db.delete(record)
     db.commit()
+    logger.info(
+        "Deleted overhead payment %s enquiry %s by %s",
+        id,
+        enquiry_id,
+        current_user.username,
+    )
     _resync_economics(db, enquiry_id)
     return {"message": "Overhead payment deleted"}

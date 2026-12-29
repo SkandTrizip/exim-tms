@@ -470,8 +470,10 @@ async function deleteAdditionalInvoiceDoc(doc) {
         return;
     }
     try {
+        const token = localStorage.getItem('token') || '';
         const res = await fetch(`${CONFIG.API_URL}/api/tracking/additional-invoice/${doc.id}`, {
             method: 'DELETE',
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
@@ -1984,9 +1986,13 @@ async function toggleBookingCancelledFromTracking() {
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…';
     }
     try {
+        const token = localStorage.getItem('token') || '';
         const res = await fetch(
             `${CONFIG.API_URL}/api/enquiry/${currentEnquiryData.id}/booking-cancelled`,
-            { method: 'PATCH' }
+            {
+                method: 'PATCH',
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+            }
         );
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
