@@ -46,12 +46,16 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     applyAnalyticsDateRangePreset('this_month', { fetch: false });
 
-    // Run stats and enquiry fetch in parallel — stats show immediately, tables fill in alongside
-    await Promise.all([
-        fetchDashboardStats(),
-        fetchDashboardAnalytics(),
-        fetchAllEnquiries()
-    ]);
+    // Show the page named in the URL straight away, so a refresh stays on it.
+    // Enquiry lists show a loading row until the enquiries arrive.
+    const enquiriesReady = fetchAllEnquiries();
+    if (enquiryListRoute(window.location.hash)) {
+        showEnquiryListLoading(window.location.hash);
+    } else {
+        handleRouting();
+    }
+    if (typeof restoreActionModalAfterReload === 'function') restoreActionModalAfterReload();
+    await enquiriesReady;
 
     document.addEventListener('click', (e) => {
         if (!e.target.closest('.rail-group')) {
@@ -59,8 +63,8 @@ document.addEventListener('DOMContentLoaded', async function () {
         }
     });
 
-    // Initial routing
-    handleRouting();
+    // The user may have moved to another page while the enquiries were loading.
+    if (enquiryListRoute(window.location.hash)) handleRouting();
 
     // Enquiries list UI (search/export/columns)
     initEnquiriesListUI();
@@ -2865,6 +2869,42 @@ async function fetchDashboardAnalytics() {
 
 window.addEventListener('hashchange', handleRouting);
 
+/** Pages whose table is built from the enquiries list. */
+const ENQUIRY_LIST_ROUTES = {
+    '#enquiries': { view: 'enquiriesView', nav: 'navEnquiries', tbody: 'allEnquiriesTable', cols: 6 },
+    '#quotes': { view: 'quotesView', nav: 'navPricing', tbody: 'quotesTable', cols: 8 },
+    '#tracking': { view: 'trackingView', nav: 'navTracking', tbody: 'trackingTable', cols: 6 },
+    '#finance': { view: 'financeView', nav: 'navFinance', tbody: 'financeTable', cols: 6 },
+    '#finance-payments': { view: 'financeView', nav: 'navFinancePayments', tbody: 'financeTable', cols: 6 },
+    '#finance-invoices': { view: 'financeView', nav: 'navFinanceInvoices', tbody: 'financeTable', cols: 6 },
+    '#finance-received': { view: 'financeView', nav: 'navFinanceReceived', tbody: 'financeTable', cols: 6 },
+};
+
+function enquiryListRoute(hash) {
+    return ENQUIRY_LIST_ROUTES[hash] || null;
+}
+
+function showEnquiryListLoading(hash) {
+    const route = enquiryListRoute(hash);
+    hideAllViews();
+    setActiveLink(route.nav);
+    document.getElementById(route.view).style.display = 'block';
+    const tbody = document.getElementById(route.tbody);
+    if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="${route.cols}" style="text-align:center;">Loading...</td></tr>`;
+    }
+}
+
+let dashboardDataRequested = false;
+
+/** Stats and analytics are slow, so fetch them the first time the dashboard is opened. */
+function loadDashboardDataOnce() {
+    if (dashboardDataRequested) return;
+    dashboardDataRequested = true;
+    fetchDashboardStats();
+    fetchDashboardAnalytics();
+}
+
 function handleRouting() {
     const hash = window.location.hash;
     if (typeof isInvoiceBookerOnlyUser === 'function' && isInvoiceBookerOnlyUser()) {
@@ -2971,6 +3011,7 @@ function showDashboardView() {
     hideAllViews();
     setActiveLink('navDashboard');
     document.getElementById('dashboardView').style.display = 'block';
+    loadDashboardDataOnce();
     if (typeof prefetchInvoiceTrackerSummary === 'function') {
         prefetchInvoiceTrackerSummary();
     }
@@ -3155,7 +3196,7 @@ function hideAllViews() {
     const shipmentView = document.getElementById('shipmentDetailView');
     if (shipmentView) shipmentView.style.display = 'none';
 
-    ['mastersDashboardView', 'mastersClientListView', 'mastersShippingListView'].forEach((id) => {
+    ['mastersDashboardView', 'mastersClientListView', 'mastersShippingListView', 'mastersOverheadListView', 'mastersPayeeListView'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
     });
@@ -3626,7 +3667,7 @@ async function updateTrackingTable(filterType = null) {
 }
 
 async function updateFinanceTable(subView = null) {
-    currentFinanceSubView = subView || 'payments';
+    currentFinanceSubView = isInvoiceBookerOnlyUser() ? 'invoices' : (subView || 'payments');
     const tbody = document.getElementById('financeTable');
     const tableWrap = document.getElementById('financeTableWrap');
     const receivedEl = document.getElementById('financeReceivedSections');

@@ -5,6 +5,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - ATLAS EXIM</title>
+    <script>
+        // Session expired inside the action drawer: sign in on the full page, not in the
+        // drawer. The hash is kept so signing in returns to the same list.
+        (function () {
+            if (window.self === window.top) return;
+            try {
+                window.top.location.replace('/login' + window.top.location.hash);
+            } catch (_) { /* framed by another site: leave the page as it is */ }
+        })();
+    </script>
     <link rel="icon" type="image/png" href="Logipod_Logo.png">
     <link href="css/login.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -131,7 +141,7 @@
                     if (bookers.includes(String(data.username || username).toLowerCase())) {
                         window.location.href = '/#finance-invoices';
                     } else {
-                        window.location.href = '/';
+                        window.location.href = '/' + window.location.hash;
                     }
                 } else {
                     const error = await response.json();

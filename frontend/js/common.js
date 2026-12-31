@@ -121,6 +121,11 @@ function applyInvoiceBookerNavRestrictions() {
         });
     }
 
+    // Links to the hidden pages from inside the pages they may use.
+    document.querySelectorAll(
+        '#financeStatusSections [data-section="payments"], #financeStatusSections [data-section="received"], .master-hub-card[href="/generate-hbl"]'
+    ).forEach((el) => { el.style.display = 'none'; });
+
     const brand = document.querySelector('.rail-brand');
     if (brand) brand.setAttribute('href', '#finance-invoices');
 
@@ -133,6 +138,8 @@ function guardInvoiceBookerStandalonePages() {
     const path = (window.location.pathname || '').toLowerCase();
     if (path.includes('/login')) return;
     if (path.includes('create-invoice')) return;
+    // Masters forms open in the drawer's iframe; redirecting there would close the drawer.
+    if (window.self !== window.top && isEmbeddedDrawer()) return;
     const onAppShell = !!document.querySelector('.app-shell');
     if (onAppShell) return;
     window.location.replace('/#finance-invoices');
@@ -178,7 +185,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (!document.querySelector('script[src*="global-search.js"]')) {
         const script = document.createElement('script');
-        script.src = '/js/global-search.js';
+        script.src = '/js/global-search.js?v=booker1';
         script.defer = true;
         document.head.appendChild(script);
     }

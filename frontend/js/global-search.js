@@ -281,6 +281,8 @@
 
     function initGlobalSearch() {
         if (window.location.pathname.includes('/login')) return;
+        // Invoice-only users cannot open shipments, so do not offer to search them.
+        if (isInvoiceBookerOnlyUser()) return;
         if (isEmbeddedDrawerPage()) {
             document.querySelector('.global-search-floating')?.remove();
             return;

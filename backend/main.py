@@ -426,6 +426,7 @@ def _build_config_js() -> str:
         auth_fetch_js = ""
     return f"""
 const CONFIG = {json.dumps(config_dict)};
+window.CONFIG = CONFIG;  // a top-level const is not on window, and the role checks look there
 CONFIG.API_URL = {api_base_js};
 CONFIG.adminUsers = {json.dumps(ADMIN_USERS)};
 CONFIG.invoiceBookerUsers = {json.dumps(INVOICE_BOOKER_USERS)};

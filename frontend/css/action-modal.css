@@ -668,3 +668,10 @@ body.embedded-mode .page-header a.btn-secondary[href="/"],
 body.embedded-mode .page-header a.btn-secondary[href="/#dashboard"] {
     display: none !important;
 }
+
+/* Sale details opened view-only */
+.action-form-grid :is(input, select, textarea):disabled {
+    background: var(--gray-100, #f3f4f6);
+    color: var(--text-secondary, #4b5563);
+    cursor: not-allowed;
+}

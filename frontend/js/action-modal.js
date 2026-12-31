@@ -114,6 +114,38 @@ const ACTION_MODAL_COPY = {
 let actionModalState = { mode: null, enquiryId: null, enquiry: null };
 let actionModalLoadId = 0;
 
+const OPEN_DRAWER_KEY = 'openActionDrawer';
+
+function rememberOpenDrawer(mode, id) {
+    try {
+        sessionStorage.setItem(OPEN_DRAWER_KEY, JSON.stringify({
+            mode,
+            id: id ?? null,
+            hash: window.location.hash,
+        }));
+    } catch (_) { /* storage unavailable: the drawer just won't reopen */ }
+}
+
+function forgetOpenDrawer() {
+    try {
+        sessionStorage.removeItem(OPEN_DRAWER_KEY);
+    } catch (_) { /* ignore */ }
+}
+
+/** Reopen the drawer that was open when the user refreshed this page. */
+window.restoreActionModalAfterReload = function restoreActionModalAfterReload() {
+    let saved = null;
+    try {
+        saved = JSON.parse(sessionStorage.getItem(OPEN_DRAWER_KEY) || 'null');
+    } catch (_) { /* ignore a damaged entry */ }
+    forgetOpenDrawer();
+
+    const [nav] = performance.getEntriesByType('navigation');
+    if (!saved || nav?.type !== 'reload') return;
+    if (saved.hash !== window.location.hash || !ACTION_MODAL_COPY[saved.mode]) return;
+    openActionModal(saved.mode, saved.id);
+};
+
 function ensureActionModalShell() {
     if (document.getElementById('actionModalOverlay')) return;
 
@@ -236,6 +268,7 @@ function positionActionsMenu(menu, btn) {
 window.closeActionModal = function closeActionModal() {
     const overlay = document.getElementById('actionModalOverlay');
     if (!overlay) return;
+    forgetOpenDrawer();
     actionModalLoadId += 1;
     overlay.classList.remove('active');
     document.body.classList.remove('action-drawer-open');
@@ -523,6 +556,11 @@ async function invokeMasterSaveFromDrawer(mode) {
     await win.saveEmbeddedShippingLine();
 }
 
+/** Invoice-only users can look at a sale from the invoice list, but not change it. */
+function isSaleReadOnly(mode) {
+    return mode === 'view-sale' && isInvoiceBookerOnlyUser();
+}
+
 function bindPrimaryAction(mode) {
     const btn = document.getElementById('actionModalPrimaryBtn');
     const footer = document.getElementById('actionModalFooter');
@@ -541,7 +579,7 @@ function bindPrimaryAction(mode) {
         cancelBtn.style.display = hideCancel ? 'none' : '';
     }
 
-    if (!copy || !copy.primary) {
+    if (!copy || !copy.primary || isSaleReadOnly(mode)) {
         btn.style.display = 'none';
         btn.disabled = false;
         btn.onclick = null;
@@ -636,8 +674,9 @@ window.openActionModal = async function openActionModal(mode, enquiryId, quoteSt
         return;
     }
 
+    rememberOpenDrawer(mode, enquiryId);
     titleEl.textContent = copy.title;
-    subtitleEl.textContent = copy.subtitle;
+    subtitleEl.textContent = isSaleReadOnly(mode) ? 'Sale information (view only)' : copy.subtitle;
     bindPrimaryAction(mode);
 
     overlay.classList.add('active');
@@ -800,6 +839,9 @@ window.openActionModal = async function openActionModal(mode, enquiryId, quoteSt
 
         if (mode === 'view-sale') {
             bodyEl.innerHTML = renderSaleModalBody(enq);
+            if (isSaleReadOnly(mode)) {
+                bodyEl.querySelectorAll('input, select, textarea').forEach((el) => { el.disabled = true; });
+            }
             return;
         }
 
