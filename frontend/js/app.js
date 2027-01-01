@@ -2550,6 +2550,12 @@ function bindAnalyticsDetailsUI() {
         });
     });
 
+    const monthlyBtn = document.getElementById('analyticsMonthlyExcelBtn');
+    if (monthlyBtn && !monthlyBtn.dataset.bound) {
+        monthlyBtn.dataset.bound = '1';
+        monthlyBtn.addEventListener('click', downloadClientMonthlyExcel);
+    }
+
     syncAnalyticsDetailsTableHead();
     bindAnalyticsClientFilter();
     updateAnalyticsClientFilterUi();
@@ -2789,6 +2795,47 @@ function bindAnalyticsFilters() {
     }
 }
 
+/** The filters chosen on the dashboard, as query parameters. */
+function analyticsFilterParams() {
+    const params = new URLSearchParams();
+    params.set('fy', analyticsFilterState.fy);
+    if (analyticsFilterState.monthFrom) params.set('month_from', analyticsFilterState.monthFrom);
+    if (analyticsFilterState.monthTo) params.set('month_to', analyticsFilterState.monthTo);
+    (analyticsFilterState.clientNames || []).forEach((name) => {
+        if (name) params.append('client_names', name);
+    });
+    if (analyticsFilterState.containerType) {
+        params.set('container_type', analyticsFilterState.containerType);
+    }
+    return params;
+}
+
+async function downloadClientMonthlyExcel() {
+    const btn = document.getElementById('analyticsMonthlyExcelBtn');
+    btn.disabled = true;
+    try {
+        const res = await fetch(`${CONFIG.API_URL}/api/dashboard/client-monthly.xlsx?${analyticsFilterParams()}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            showModal('Monthly Excel', err.detail || 'Could not create the Excel file.', 'error');
+            return;
+        }
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name ? name[1] : 'client-monthly.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+    } catch (e) {
+        showModal('Monthly Excel', 'Could not reach the server. Please try again.', 'error');
+    } finally {
+        btn.disabled = false;
+    }
+}
+
 async function fetchDashboardAnalytics() {
     bindAnalyticsCommandBar();
     bindAnalyticsFilters();
@@ -2803,18 +2850,9 @@ async function fetchDashboardAnalytics() {
     }
 
     try {
-        const params = new URLSearchParams();
-        params.set('fy', analyticsFilterState.fy);
-        if (analyticsFilterState.monthFrom) params.set('month_from', analyticsFilterState.monthFrom);
-        if (analyticsFilterState.monthTo) params.set('month_to', analyticsFilterState.monthTo);
+        const params = analyticsFilterParams();
         if (analyticsFilterState.metric) {
             params.set('metric', analyticsFilterState.metric);
-        }
-        (analyticsFilterState.clientNames || []).forEach((name) => {
-            if (name) params.append('client_names', name);
-        });
-        if (analyticsFilterState.containerType) {
-            params.set('container_type', analyticsFilterState.containerType);
         }
         const url = `${CONFIG.API_URL}/api/dashboard/analytics?${params.toString()}`;
         const response = await fetch(url);

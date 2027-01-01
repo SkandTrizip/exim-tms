@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func, distinct
 from typing import List, Optional
@@ -6,7 +6,10 @@ from backend.database import get_db
 from backend.models.enquiry import Enquiry
 from backend.models.quote import Quote
 from backend.models.document import ShipmentDocument
+from backend.models.user import User
+from backend.routers.auth import require_user
 from backend.services.analytics_service import get_dashboard_analytics
+from backend.services.client_monthly_export import build_client_monthly_workbook, months_to_show
 from backend.services.globe_service import get_shipment_globe_data
 from backend.utils.logger import logger
 
@@ -166,6 +169,47 @@ def get_dashboard_analytics_endpoint(
             "enquiries": [],
             "ongoing_enquiries": [],
         }
+
+
+@router.get("/client-monthly.xlsx")
+def download_client_monthly_excel(
+    month_from: Optional[str] = None,
+    month_to: Optional[str] = None,
+    fy: Optional[str] = None,
+    client_names: Optional[List[str]] = Query(None),
+    container_type: Optional[str] = None,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_user),
+):
+    """Client-wise monthly revenue, cost and margin, with the same filters as /analytics."""
+    data = get_dashboard_analytics(
+        db,
+        month_from=month_from or None,
+        month_to=month_to or None,
+        fy=fy or None,
+        client_names=client_names,
+        container_type=container_type or None,
+    )
+    rows = data["enquiries"]
+    months = months_to_show([m["month"] for m in data["monthly_series"]])
+    if not any(r["si_month"] in months for r in rows):
+        raise HTTPException(status_code=404, detail="No settled jobs for the selected filters.")
+
+    labels = [m["label"] for m in data["monthly_series"] if m["month"] in months]
+    period = labels[0] if len(labels) == 1 else f"{labels[0]} – {labels[-1]}"
+    summary = data["summary"]
+    filters = []
+    if summary["filter_client_names"]:
+        filters.append("Clients: " + ", ".join(summary["filter_client_names"]))
+    if summary["filter_container_type"]:
+        filters.append("Container: " + summary["filter_container_type"])
+
+    filename = f"client-monthly_{months[0]}_to_{months[-1]}.xlsx"
+    return Response(
+        content=build_client_monthly_workbook(rows, months, period=period, filters=" · ".join(filters)),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/shipment-globe")

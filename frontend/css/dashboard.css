@@ -1107,6 +1107,7 @@
     outline-offset: 1px;
 }
 
+.analytics-details-card:not(.is-client-wise) #analyticsMonthlyExcelBtn,
 .analytics-details-card.is-client-wise #analyticsDetailsColumnsDropdown,
 .analytics-details-card.is-client-wise #analyticsDetailsStatusFilter {
     display: none;
